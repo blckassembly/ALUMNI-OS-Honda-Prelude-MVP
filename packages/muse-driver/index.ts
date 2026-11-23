@@ -1,0 +1,309 @@
+import type { PerceptionFrame } from '../cameras';
+import type { RoadMemoryRecord, ScenarioId } from '../road-memory';
+import type { MuseDecision } from '../safety';
+import type { VehicleTelemetryState } from '../vehicle-adapter';
+
+export type MuseAdapterMode = 'muse-ember-lite' | 'muse-ember-hydrogen' | 'local-deterministic';
+
+export interface StructuredSceneSnapshot {
+  scenarioId: ScenarioId;
+  corridorName: string;
+  roadMemoryVerified: boolean;
+  roadMemoryHashShort: string;
+  speedLimitMph: number;
+  ego: {
+    speedMph: number;
+    laneIndex: number;
+    laneCount: number;
+    distanceTraveledMeters: number;
+    remainingRouteMeters: number;
+  };
+  routeGoal: {
+    nextWaypoint: string;
+    expectedManeuver: string;
+    distanceToWaypointMeters: number;
+  };
+  perception: {
+    healthyCameras: string;
+    roadCondition: PerceptionFrame['roadCondition'];
+    trafficSignal: PerceptionFrame['trafficSignalState'];
+    distanceToSignalMeters: number | null;
+    leftLaneClear: boolean;
+    rightLaneClear: boolean;
+    hazards: string[];
+    nearestObjects: Array<{
+      type: string;
+      label: string;
+      distanceMeters: number;
+      laneOffset: number;
+      threat: string;
+    }>;
+  };
+  triggerReason: string;
+}
+
+export interface MuseCallOutcome {
+  decision: MuseDecision;
+  latencyMs: number;
+  promptTokens: number;
+  outputTokens: number;
+  estimatedCostUsd: number;
+  connected: boolean;
+  errorNote?: string;
+}
+
+export function buildCompactSceneSnapshot(params: {
+  scenarioId: ScenarioId;
+  roadRecord: RoadMemoryRecord;
+  vehicle: VehicleTelemetryState;
+  perception: PerceptionFrame;
+  triggerReason: string;
+}): StructuredSceneSnapshot {
+  const { scenarioId, roadRecord, vehicle, perception, triggerReason } = params;
+  const remaining = Math.max(0, roadRecord.totalLengthMeters - vehicle.distanceTraveledMeters);
+  const nextWp =
+    roadRecord.waypoints.find((w) => w.zMeters > vehicle.distanceTraveledMeters + 15) ??
+    roadRecord.waypoints[roadRecord.waypoints.length - 1];
+
+  return {
+    scenarioId,
+    corridorName: roadRecord.corridorName,
+    roadMemoryVerified: roadRecord.verified,
+    roadMemoryHashShort: roadRecord.contentHash.slice(0, 18),
+    speedLimitMph: roadRecord.speedLimitMph,
+    ego: {
+      speedMph: Number(vehicle.speedMph.toFixed(1)),
+      laneIndex: vehicle.laneIndex,
+      laneCount: perception.laneCount,
+      distanceTraveledMeters: Math.round(vehicle.distanceTraveledMeters),
+      remainingRouteMeters: Math.round(remaining),
+    },
+    routeGoal: {
+      nextWaypoint: nextWp.label,
+      expectedManeuver: nextWp.expectedManeuver,
+      distanceToWaypointMeters: Math.max(0, Math.round(nextWp.zMeters - vehicle.distanceTraveledMeters)),
+    },
+    perception: {
+      healthyCameras: `${perception.healthyCameraCount}/${perception.totalCameraCount}`,
+      roadCondition: perception.roadCondition,
+      trafficSignal: perception.trafficSignalState,
+      distanceToSignalMeters:
+        perception.distanceToSignalMeters !== null ? Math.round(perception.distanceToSignalMeters) : null,
+      leftLaneClear: perception.leftLaneClear,
+      rightLaneClear: perception.rightLaneClear,
+      hazards: perception.hazards.slice(0, 4),
+      nearestObjects: perception.visibleObjects
+        .slice()
+        .sort((a, b) => a.distanceMeters - b.distanceMeters)
+        .slice(0, 5)
+        .map((o) => ({
+          type: o.type,
+          label: o.label,
+          distanceMeters: Math.round(o.distanceMeters),
+          laneOffset: Number(o.laneOffset.toFixed(1)),
+          threat: o.threatLevel,
+        })),
+    },
+    triggerReason,
+  };
+}
+
+/** Local deterministic fallback controller (zero API spend, immediate response) */
+export function computeDeterministicDecision(
+  snapshot: StructuredSceneSnapshot,
+  reasonPrefix = 'Local deterministic controller'
+): MuseDecision {
+  const nowMs = Date.now();
+  const limit = snapshot.speedLimitMph;
+  const { perception, ego, routeGoal } = snapshot;
+
+  if (ego.remainingRouteMeters <= 25) {
+    return {
+      maneuver: 'REQUEST_STOP',
+      targetSpeedMph: 0,
+      confidence: 0.99,
+      rationale: `${reasonPrefix}: Destination waypoint reached; bringing vehicle to stop.`,
+      timestampMs: nowMs,
+      source: 'deterministic-fallback',
+      modelUsed: 'alumni-deterministic-v0.4',
+    };
+  }
+
+  // Emergency vehicle or pedestrian in path
+  const emergencyOrPed = perception.nearestObjects.find(
+    (o) => (o.type === 'EMERGENCY' || o.type === 'PEDESTRIAN') && o.distanceMeters < 42 && Math.abs(o.laneOffset) < 1.5
+  );
+  if (emergencyOrPed) {
+    return {
+      maneuver: emergencyOrPed.distanceMeters < 26 ? 'REQUEST_STOP' : 'YIELD',
+      targetSpeedMph: emergencyOrPed.distanceMeters < 26 ? 0 : 6,
+      confidence: 0.97,
+      rationale: `${reasonPrefix}: Yielding to ${emergencyOrPed.label} at ${emergencyOrPed.distanceMeters}m.`,
+      timestampMs: nowMs,
+      source: 'deterministic-fallback',
+      modelUsed: 'alumni-deterministic-v0.4',
+    };
+  }
+
+  // Red/Yellow signal compliance
+  if (
+    (perception.trafficSignal === 'RED' || perception.trafficSignal === 'YELLOW') &&
+    perception.distanceToSignalMeters !== null &&
+    perception.distanceToSignalMeters < 48
+  ) {
+    return {
+      maneuver: perception.trafficSignal === 'RED' ? 'REQUEST_STOP' : 'REDUCE_SPEED',
+      targetSpeedMph: perception.trafficSignal === 'RED' ? 0 : Math.min(12, limit * 0.5),
+      confidence: 0.96,
+      rationale: `${reasonPrefix}: ${perception.trafficSignal} signal at ${perception.distanceToSignalMeters}m.`,
+      timestampMs: nowMs,
+      source: 'deterministic-fallback',
+      modelUsed: 'alumni-deterministic-v0.4',
+    };
+  }
+
+  // Front lane hazard or slow vehicle
+  const frontSameLane = perception.nearestObjects.find(
+    (o) => Math.abs(o.laneOffset) < 0.65 && o.distanceMeters > 0 && o.distanceMeters < 65
+  );
+
+  if (frontSameLane) {
+    const isHazard = frontSameLane.type === 'HAZARD' || frontSameLane.type === 'TRUCK';
+    if (isHazard || frontSameLane.distanceMeters < 38) {
+      if (ego.laneIndex > 0 && perception.leftLaneClear) {
+        return {
+          maneuver: 'CHANGE_LANE_LEFT',
+          targetSpeedMph: Math.max(18, Math.round(limit * 0.78)),
+          confidence: 0.93,
+          rationale: `${reasonPrefix}: Moving left around ${frontSameLane.label} (${frontSameLane.distanceMeters}m).`,
+          timestampMs: nowMs,
+          source: 'deterministic-fallback',
+          modelUsed: 'alumni-deterministic-v0.4',
+        };
+      }
+      if (ego.laneIndex < ego.laneCount - 1 && perception.rightLaneClear) {
+        return {
+          maneuver: 'CHANGE_LANE_RIGHT',
+          targetSpeedMph: Math.max(18, Math.round(limit * 0.78)),
+          confidence: 0.92,
+          rationale: `${reasonPrefix}: Moving right around ${frontSameLane.label} (${frontSameLane.distanceMeters}m).`,
+          timestampMs: nowMs,
+          source: 'deterministic-fallback',
+          modelUsed: 'alumni-deterministic-v0.4',
+        };
+      }
+      return {
+        maneuver: frontSameLane.distanceMeters < 18 ? 'REQUEST_STOP' : 'REDUCE_SPEED',
+        targetSpeedMph: frontSameLane.distanceMeters < 18 ? 0 : Math.max(10, Math.round(limit * 0.45)),
+        confidence: 0.94,
+        rationale: `${reasonPrefix}: Adjacent lanes occupied; slowing behind ${frontSameLane.label}.`,
+        timestampMs: nowMs,
+        source: 'deterministic-fallback',
+        modelUsed: 'alumni-deterministic-v0.4',
+      };
+    }
+  }
+
+  // Intersection turn cue when green and clear
+  if (routeGoal.expectedManeuver === 'TURN_WHEN_PERMITTED' && routeGoal.distanceToWaypointMeters < 55) {
+    return {
+      maneuver: 'TURN_WHEN_PERMITTED',
+      targetSpeedMph: Math.min(18, Math.round(limit * 0.72)),
+      confidence: 0.91,
+      rationale: `${reasonPrefix}: Clear intersection approach at ${routeGoal.nextWaypoint}.`,
+      timestampMs: nowMs,
+      source: 'deterministic-fallback',
+      modelUsed: 'alumni-deterministic-v0.4',
+    };
+  }
+
+  return {
+    maneuver: 'CONTINUE_IN_LANE',
+    targetSpeedMph: Math.max(15, Math.round(limit * 0.92)),
+    confidence: 0.95,
+    rationale: `${reasonPrefix}: Corridor clear, holding lane toward ${routeGoal.nextWaypoint}.`,
+    timestampMs: nowMs,
+    source: 'deterministic-fallback',
+    modelUsed: 'alumni-deterministic-v0.4',
+  };
+}
+
+export class MuseDriverClient {
+  public async requestDecision(params: {
+    snapshot: StructuredSceneSnapshot;
+    adapterMode: MuseAdapterMode;
+    offlineMode: boolean;
+    budgetAllowed: boolean;
+    budgetBlockReason?: string;
+  }): Promise<MuseCallOutcome> {
+    const { snapshot, adapterMode, offlineMode, budgetAllowed, budgetBlockReason } = params;
+    const t0 = performance.now();
+
+    if (offlineMode || adapterMode === 'local-deterministic' || !budgetAllowed) {
+      const reasonPrefix = offlineMode
+        ? 'Offline fallback'
+        : !budgetAllowed
+          ? 'Budget-guard fallback'
+          : 'Muse Local Deterministic';
+      return {
+        decision: computeDeterministicDecision(snapshot, reasonPrefix),
+        latencyMs: Math.max(6, Math.round(performance.now() - t0 + 8)),
+        promptTokens: 0,
+        outputTokens: 0,
+        estimatedCostUsd: 0,
+        connected: !offlineMode && adapterMode !== 'local-deterministic',
+        errorNote: !budgetAllowed ? budgetBlockReason : undefined,
+      };
+    }
+
+    try {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 5500);
+      const res = await fetch('/api/muse/decide', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          snapshot,
+          modelAdapter: adapterMode,
+        }),
+        signal: controller.signal,
+      });
+      window.clearTimeout(timeoutId);
+
+      const data = await res.json();
+      if (!res.ok) {
+        const latencyMs = Math.round(performance.now() - t0);
+        return {
+          decision: computeDeterministicDecision(snapshot, 'Fallback after gateway error'),
+          latencyMs,
+          promptTokens: 0,
+          outputTokens: 0,
+          estimatedCostUsd: 0,
+          connected: false,
+          errorNote: data?.error || `Muse gateway HTTP ${res.status}`,
+        };
+      }
+
+      return {
+        decision: data.decision,
+        latencyMs: data.usage?.latencyMs ?? Math.round(performance.now() - t0),
+        promptTokens: data.usage?.promptTokens ?? 0,
+        outputTokens: data.usage?.outputTokens ?? 0,
+        estimatedCostUsd: data.usage?.estimatedCostUsd ?? 0,
+        connected: true,
+      };
+    } catch (err) {
+      const latencyMs = Math.round(performance.now() - t0);
+      const msg = err instanceof Error ? err.message : 'Network error contacting Muse Ember gateway';
+      return {
+        decision: computeDeterministicDecision(snapshot, 'Fallback after timeout/network error'),
+        latencyMs,
+        promptTokens: 0,
+        outputTokens: 0,
+        estimatedCostUsd: 0,
+        connected: false,
+        errorNote: msg,
+      };
+    }
+  }
+}

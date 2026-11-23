@@ -1,0 +1,376 @@
+export type NavRailId =
+  | 'OVERVIEW'
+  | 'SERVICE'
+  | 'DEALER'
+  | 'CONNECTED'
+  | 'PRIVACY'
+  | 'SECURITY'
+  | 'DRIVE'
+  | 'IDENTITY'
+  | 'ACCESS'
+  | 'RECOVERY'
+  | 'SHARING'
+  | 'FLEET'
+  | 'OEM';
+
+export interface NavRailItem {
+  id: NavRailId;
+  label: string;
+  targetScreen: number;
+  screens: number[];
+}
+
+export const NAV_RAIL_ITEMS: NavRailItem[] = [
+  { id: 'OVERVIEW', label: 'OVERVIEW', targetScreen: 1, screens: [1, 2, 3, 4, 5] },
+  { id: 'SERVICE', label: 'SERVICE', targetScreen: 6, screens: [6, 7, 8, 10] },
+  { id: 'DEALER', label: 'DEALER', targetScreen: 9, screens: [9] },
+  { id: 'CONNECTED', label: 'CONNECTED', targetScreen: 11, screens: [11, 12] },
+  { id: 'PRIVACY', label: 'PRIVACY', targetScreen: 13, screens: [13, 14] },
+  { id: 'SECURITY', label: 'SECURITY', targetScreen: 15, screens: [15] },
+  { id: 'DRIVE', label: 'DRIVE', targetScreen: 16, screens: [16, 17, 18, 19, 20] },
+  { id: 'IDENTITY', label: 'IDENTITY', targetScreen: 21, screens: [21, 22] },
+  { id: 'ACCESS', label: 'ACCESS', targetScreen: 23, screens: [23, 24, 25] },
+  { id: 'RECOVERY', label: 'RECOVERY', targetScreen: 26, screens: [26] },
+  { id: 'SHARING', label: 'SHARING', targetScreen: 27, screens: [27, 28] },
+  { id: 'FLEET', label: 'FLEET', targetScreen: 29, screens: [29] },
+  { id: 'OEM', label: 'OEM', targetScreen: 30, screens: [30] },
+];
+
+export interface ScreenMeta {
+  num: number;
+  code: string;
+  title: string;
+  breadcrumb: string;
+  headerActions: string[];
+  nextScreen: number;
+  nextLabel: string;
+  navId: NavRailId;
+  isSimulationScreen: boolean;
+  isPlaceholderScreen: boolean;
+}
+
+export const SCREENS_META: Record<number, ScreenMeta> = {
+  1: {
+    num: 1,
+    code: '01',
+    title: 'VEHICLE OVERVIEW (RESERVED)',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 01 · VEHICLE OVERVIEW / 01 OVERVIEW',
+    headerActions: ['DRIVE READY'],
+    nextScreen: 6,
+    nextLabel: 'SERVICE STATUS › 06',
+    navId: 'OVERVIEW',
+    isSimulationScreen: false,
+    isPlaceholderScreen: true,
+  },
+  6: {
+    num: 6,
+    code: '06',
+    title: 'SERVICE STATUS',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 02 · OWNERSHIP & SERVICE / 06 SERVICE STATUS',
+    headerActions: ['SCHEDULE', 'HISTORY', 'DEALER'],
+    nextScreen: 7,
+    nextLabel: 'DIAGNOSTICS › 07',
+    navId: 'SERVICE',
+    isSimulationScreen: false,
+    isPlaceholderScreen: true,
+  },
+  7: {
+    num: 7,
+    code: '07',
+    title: 'DIAGNOSTICS',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 02 · OWNERSHIP & SERVICE / 07 DIAGNOSTICS',
+    headerActions: ['RUN SCAN', 'EXPORT'],
+    nextScreen: 8,
+    nextLabel: 'MAINTENANCE HISTORY › 08',
+    navId: 'SERVICE',
+    isSimulationScreen: false,
+    isPlaceholderScreen: true,
+  },
+  8: {
+    num: 8,
+    code: '08',
+    title: 'MAINTENANCE HISTORY',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 02 · OWNERSHIP & SERVICE / 08 MAINTENANCE HISTORY',
+    headerActions: ['FILTER', 'ADD RECORD'],
+    nextScreen: 9,
+    nextLabel: 'DEALER NETWORK › 09',
+    navId: 'SERVICE',
+    isSimulationScreen: false,
+    isPlaceholderScreen: true,
+  },
+  9: {
+    num: 9,
+    code: '09',
+    title: 'DEALER NETWORK',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 02 · OWNERSHIP & SERVICE / 09 DEALER NETWORK',
+    headerActions: ['LOCATE', 'PREFERRED'],
+    nextScreen: 10,
+    nextLabel: 'SERVICE BOOKING › 10',
+    navId: 'DEALER',
+    isSimulationScreen: false,
+    isPlaceholderScreen: true,
+  },
+  10: {
+    num: 10,
+    code: '10',
+    title: 'SERVICE BOOKING',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 02 · OWNERSHIP & SERVICE / 10 SERVICE BOOKING',
+    headerActions: ['MY BOOKINGS', 'DEALERS'],
+    nextScreen: 11,
+    nextLabel: 'CONNECTED VEHICLE › 11',
+    navId: 'SERVICE',
+    isSimulationScreen: false,
+    isPlaceholderScreen: true,
+  },
+  11: {
+    num: 11,
+    code: '11',
+    title: 'CONNECTED VEHICLE',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 03 · CONNECTIVITY, PRIVACY & TRUST / 11 CONNECTED VEHICLE',
+    headerActions: ['DIAGNOSTICS', 'ADAPTER'],
+    nextScreen: 12,
+    nextLabel: 'CONNECTIVITY › 12',
+    navId: 'CONNECTED',
+    isSimulationScreen: true,
+    isPlaceholderScreen: false,
+  },
+  12: {
+    num: 12,
+    code: '12',
+    title: 'CONNECTIVITY',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 03 · CONNECTIVITY, PRIVACY & TRUST / 12 CONNECTIVITY',
+    headerActions: ['GATEWAY', 'OFFLINE MODE'],
+    nextScreen: 13,
+    nextLabel: 'YOUR VEHICLE. YOUR DATA. › 13',
+    navId: 'CONNECTED',
+    isSimulationScreen: true,
+    isPlaceholderScreen: false,
+  },
+  13: {
+    num: 13,
+    code: '13',
+    title: 'YOUR VEHICLE. YOUR DATA.',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 03 · CONNECTIVITY, PRIVACY & TRUST / 13 PRIVACY & BUDGET',
+    headerActions: ['CONSENT', 'MUSE BUDGET'],
+    nextScreen: 14,
+    nextLabel: 'DATA ACCESS LOG › 14',
+    navId: 'PRIVACY',
+    isSimulationScreen: true,
+    isPlaceholderScreen: false,
+  },
+  14: {
+    num: 14,
+    code: '14',
+    title: 'DATA ACCESS LOG',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 03 · CONNECTIVITY, PRIVACY & TRUST / 14 DATA ACCESS LOG',
+    headerActions: ['ACCESS LOG', 'MODEL TRACE', 'EVENTS'],
+    nextScreen: 15,
+    nextLabel: 'SECURITY + SOFTWARE › 15',
+    navId: 'PRIVACY',
+    isSimulationScreen: true,
+    isPlaceholderScreen: false,
+  },
+  15: {
+    num: 15,
+    code: '15',
+    title: 'SECURITY + SOFTWARE',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 03 · CONNECTIVITY, PRIVACY & TRUST / 15 SECURITY + SOFTWARE',
+    headerActions: ['VERIFY MANIFEST', 'MUSE ADAPTER'],
+    nextScreen: 16,
+    nextLabel: 'DRIVE READY › 16',
+    navId: 'SECURITY',
+    isSimulationScreen: true,
+    isPlaceholderScreen: false,
+  },
+  16: {
+    num: 16,
+    code: '16',
+    title: 'DRIVE READY',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 04 · IN-CAR DRIVING EXPERIENCE / 16 DRIVE COCKPIT / DRIVE READY',
+    headerActions: ['DRIVE MODE', 'MEDIA', 'CLIMATE'],
+    nextScreen: 17,
+    nextLabel: 'DRIVING VISUALIZATION › 17',
+    navId: 'DRIVE',
+    isSimulationScreen: true,
+    isPlaceholderScreen: false,
+  },
+  17: {
+    num: 17,
+    code: '17',
+    title: 'DRIVING VISUALIZATION',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 04 · IN-CAR DRIVING EXPERIENCE / 17 DRIVING VISUALIZATION',
+    headerActions: ['VIEW', 'ASSIST SETTINGS'],
+    nextScreen: 18,
+    nextLabel: 'ROUTE / NAVIGATION › 18',
+    navId: 'DRIVE',
+    isSimulationScreen: true,
+    isPlaceholderScreen: false,
+  },
+  18: {
+    num: 18,
+    code: '18',
+    title: 'ROUTE / NAVIGATION',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 04 · IN-CAR DRIVING EXPERIENCE / 18 ROUTE / NAVIGATION',
+    headerActions: ['SEARCH', 'ROUTE OPTIONS', 'SAVED'],
+    nextScreen: 19,
+    nextLabel: 'PARKING › 19',
+    navId: 'DRIVE',
+    isSimulationScreen: true,
+    isPlaceholderScreen: false,
+  },
+  19: {
+    num: 19,
+    code: '19',
+    title: 'PARKING',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 04 · IN-CAR DRIVING EXPERIENCE / 19 PARKING',
+    headerActions: ['FRONT', 'REAR', '360°'],
+    nextScreen: 20,
+    nextLabel: 'CABIN › 20',
+    navId: 'DRIVE',
+    isSimulationScreen: true,
+    isPlaceholderScreen: false,
+  },
+  20: {
+    num: 20,
+    code: '20',
+    title: 'CABIN',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 04 · IN-CAR DRIVING EXPERIENCE / 20 CABIN',
+    headerActions: ['CLIMATE', 'AUDIO', 'LIGHTING'],
+    nextScreen: 21,
+    nextLabel: 'IDENTITY › 21',
+    navId: 'DRIVE',
+    isSimulationScreen: true,
+    isPlaceholderScreen: false,
+  },
+  21: {
+    num: 21,
+    code: '21',
+    title: 'IDENTITY',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 05 · IDENTITY & ACCESS / 21 IDENTITY',
+    headerActions: ['PROFILE', 'CREDENTIALS'],
+    nextScreen: 22,
+    nextLabel: 'BIOMETRIC SETUP › 22',
+    navId: 'IDENTITY',
+    isSimulationScreen: false,
+    isPlaceholderScreen: false,
+  },
+  22: {
+    num: 22,
+    code: '22',
+    title: 'BIOMETRIC SETUP',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 05 · IDENTITY & ACCESS / 22 BIOMETRIC SETUP',
+    headerActions: ['ENROLL', 'FALLBACK'],
+    nextScreen: 23,
+    nextLabel: 'VEHICLE ACCESS › 23',
+    navId: 'IDENTITY',
+    isSimulationScreen: false,
+    isPlaceholderScreen: false,
+  },
+  23: {
+    num: 23,
+    code: '23',
+    title: 'VEHICLE ACCESS',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 05 · IDENTITY & ACCESS / 23 VEHICLE ACCESS',
+    headerActions: ['KEYS', 'PROXIMITY'],
+    nextScreen: 24,
+    nextLabel: 'DIGITAL KEY › 24',
+    navId: 'ACCESS',
+    isSimulationScreen: false,
+    isPlaceholderScreen: false,
+  },
+  24: {
+    num: 24,
+    code: '24',
+    title: 'DIGITAL KEY',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 05 · IDENTITY & ACCESS / 24 DIGITAL KEY',
+    headerActions: ['SHARE KEY', 'REVOKE'],
+    nextScreen: 25,
+    nextLabel: 'GUEST ACCESS › 25',
+    navId: 'ACCESS',
+    isSimulationScreen: false,
+    isPlaceholderScreen: false,
+  },
+  25: {
+    num: 25,
+    code: '25',
+    title: 'GUEST ACCESS',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 05 · IDENTITY & ACCESS / 25 GUEST ACCESS',
+    headerActions: ['INVITE', 'LIMITS'],
+    nextScreen: 26,
+    nextLabel: 'EMERGENCY RECOVERY › 26',
+    navId: 'ACCESS',
+    isSimulationScreen: false,
+    isPlaceholderScreen: false,
+  },
+  26: {
+    num: 26,
+    code: '26',
+    title: 'EMERGENCY RECOVERY',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 06 · RECOVERY, SHARING & FLEET / 26 EMERGENCY RECOVERY',
+    headerActions: ['CONTACTS', 'LOCKDOWN'],
+    nextScreen: 27,
+    nextLabel: 'DRIVER SHARING › 27',
+    navId: 'RECOVERY',
+    isSimulationScreen: false,
+    isPlaceholderScreen: true,
+  },
+  27: {
+    num: 27,
+    code: '27',
+    title: 'DRIVER SHARING',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 06 · RECOVERY, SHARING & FLEET / 27 DRIVER SHARING',
+    headerActions: ['DRIVERS', 'RULES'],
+    nextScreen: 28,
+    nextLabel: 'PERMISSIONS MATRIX › 28',
+    navId: 'SHARING',
+    isSimulationScreen: false,
+    isPlaceholderScreen: true,
+  },
+  28: {
+    num: 28,
+    code: '28',
+    title: 'PERMISSIONS MATRIX',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 06 · RECOVERY, SHARING & FLEET / 28 PERMISSIONS MATRIX',
+    headerActions: ['ROLES', 'AUDIT'],
+    nextScreen: 29,
+    nextLabel: 'FLEET MANAGEMENT › 29',
+    navId: 'SHARING',
+    isSimulationScreen: false,
+    isPlaceholderScreen: true,
+  },
+  29: {
+    num: 29,
+    code: '29',
+    title: 'FLEET MANAGEMENT',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 06 · RECOVERY, SHARING & FLEET / 29 FLEET MANAGEMENT',
+    headerActions: ['VEHICLES', 'DISPATCH'],
+    nextScreen: 30,
+    nextLabel: 'CONNECTED ECOSYSTEM › 30',
+    navId: 'FLEET',
+    isSimulationScreen: false,
+    isPlaceholderScreen: true,
+  },
+  30: {
+    num: 30,
+    code: '30',
+    title: 'CONNECTED ECOSYSTEM',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 07 · FEDERATED OEM ARCHITECTURE / 30 CONNECTED ECOSYSTEM',
+    headerActions: ['DOMAINS', 'AUTHORIZATION', 'AUDIT'],
+    nextScreen: 1,
+    nextLabel: 'RETURN TO VEHICLE OVERVIEW › 01',
+    navId: 'OEM',
+    isSimulationScreen: true,
+    isPlaceholderScreen: false,
+  },
+};
+
+export function getScreenMeta(screenNum: number): ScreenMeta {
+  if (screenNum >= 1 && screenNum <= 5) {
+    return {
+      ...SCREENS_META[1],
+      num: screenNum,
+      code: String(screenNum).padStart(2, '0'),
+    };
+  }
+  return SCREENS_META[screenNum] ?? SCREENS_META[16];
+}

@@ -1,0 +1,6 @@
+{
+  "name": "ALUMNI OS — Honda Prelude MVP",
+  "description": "ALUMNI OS automotive operating system MVP with Honda Prelude UX integration, Three.js San Francisco & New York driving simulations, eight virtual cameras, known-road verification, and Muse Ember AI driver supervision.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
