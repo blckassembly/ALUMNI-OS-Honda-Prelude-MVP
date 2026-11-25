@@ -38,9 +38,10 @@ import {
   type MuseAdapterMode,
   type MuseGatewayStatus,
   type MuseProbeResult,
+  type MuseStressTestResult,
 } from '../../packages/muse-driver';
 import { SimulatorEngine, type ViewportCameraMode } from '../../packages/simulator/SimulatorEngine';
-import type { ScenarioDefinition } from '../../scenarios/san-francisco';
+import { getCorridorZoneAt, type CorridorZoneDef, type ScenarioDefinition } from '../../scenarios/san-francisco';
 
 export type SimulationStatus = 'READY' | 'RUNNING' | 'PAUSED' | 'FINISHED' | 'SAFE_STOPPED';
 export type AutonomyState = 'DISENGAGED' | 'ENGAGED_MUSE' | 'FALLBACK_LOCAL' | 'SAFETY_OVERRIDE';
@@ -68,6 +69,7 @@ export interface SimulationContextValue {
   // Scenario & Lifecycle
   scenarioId: ScenarioId;
   scenarioDef: ScenarioDefinition;
+  currentCorridorZone: CorridorZoneDef;
   simStatus: SimulationStatus;
   autonomyState: AutonomyState;
   selectScenario: (id: ScenarioId) => void;
@@ -102,8 +104,10 @@ export interface SimulationContextValue {
   museConnected: boolean;
   museCalling: boolean;
   museProbing: boolean;
+  stressTesting: boolean;
   museGatewayStatus: MuseGatewayStatus | null;
   lastMuseProbe: MuseProbeResult | null;
+  lastStressTest: MuseStressTestResult | null;
   lastMuseError: string | null;
   lastDecisionLatencyMs: number;
   lastDecision: MuseDecision;
@@ -111,6 +115,7 @@ export interface SimulationContextValue {
   requestManualMuseDecision: (reason?: string) => Promise<void>;
   refreshMuseStatus: () => Promise<void>;
   probeMuseApi: (overrideAdapter?: MuseAdapterMode) => Promise<MuseProbeResult>;
+  runMuseStressTest: (allowFailover?: boolean) => Promise<MuseStressTestResult>;
 
   // Road Memory & Private Blockchain Map
   roadMemoryRecord: RoadMemoryRecord;
@@ -208,8 +213,10 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [museConnected, setMuseConnected] = useState<boolean>(false);
   const [museCalling, setMuseCalling] = useState<boolean>(false);
   const [museProbing, setMuseProbing] = useState<boolean>(false);
+  const [stressTesting, setStressTesting] = useState<boolean>(false);
   const [museGatewayStatus, setMuseGatewayStatus] = useState<MuseGatewayStatus | null>(null);
   const [lastMuseProbe, setLastMuseProbe] = useState<MuseProbeResult | null>(null);
+  const [lastStressTest, setLastStressTest] = useState<MuseStressTestResult | null>(null);
   const [lastMuseError, setLastMuseError] = useState<string | null>(null);
   const [lastDecisionLatencyMs, setLastDecisionLatencyMs] = useState<number>(0);
   const [conflictActive, setConflictActive] = useState<boolean>(false);
@@ -264,6 +271,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const museCallInFlightRef = useRef<boolean>(false);
   const lastMuseCallAtRef = useRef<number>(0);
   const autoConflictFiredRef = useRef<boolean>(false);
+  const lastZoneIdRef = useRef<string>('LOCAL_OAKLAND_MARATHON');
 
   simStatusRef.current = simStatus;
   autonomyStateRef.current = autonomyState;
@@ -300,19 +308,22 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   }, []);
 
-  // Fetch server Muse API configuration status on mount; museConnected stays false until the first real decision succeeds
+  // Fetch server Muse API configuration status on mount and auto-probe when configured
   useEffect(() => {
     let mounted = true;
     museClientRef.current.fetchGatewayStatus().then((status) => {
       if (!mounted) return;
       setMuseGatewayStatus(status);
-      if (!status || !status.externalMuseConfigured) {
+      if (status?.externalMuseConfigured) {
+        void probeMuseApi('muse-ember-api');
+      } else {
         setMuseConnected(false);
       }
     });
     return () => {
       mounted = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const probeMuseApi = useCallback(
@@ -365,6 +376,34 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [syncTelemetryState]
   );
 
+  const runMuseStressTest = useCallback(
+    async (allowFailover = true): Promise<MuseStressTestResult> => {
+      setStressTesting(true);
+      const res = await museClientRef.current.runStressTest({
+        totalRequests: 6,
+        concurrency: 3,
+        allowFailover,
+        adapterMode: adapterModeRef.current,
+      });
+      setLastStressTest(res);
+      telemetryRef.current.recordEvent({
+        scenarioId: scenarioIdRef.current,
+        category: 'MUSE',
+        title: `Muse API Stress Test (${res.succeeded}/${res.totalRequests} OK · ${res.failoverCount} failovers)`,
+        detail:
+          res.detectedProblems[0] ??
+          `P50 ${res.latencyStatsMs.p50}ms · P95 ${res.latencyStatsMs.p95}ms · Max ${res.latencyStatsMs.max}ms`,
+        severity: res.detectedProblems.length > 0 ? 'WARN' : 'INFO',
+      });
+      const refreshed = await museClientRef.current.fetchGatewayStatus();
+      setMuseGatewayStatus(refreshed);
+      setStressTesting(false);
+      syncTelemetryState();
+      return res;
+    },
+    [syncTelemetryState]
+  );
+
   const executeMuseDecisionPoint = useCallback(
     async (triggerReason: string, forceRemoteAttempt = true) => {
       if (museCallInFlightRef.current) return;
@@ -375,6 +414,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const roadRec = roadMemoryRef.current.getRecord(sId);
       const veh = vehicleAdapterRef.current.state;
       const perc = latestPerceptionRef.current;
+      const zone = getCorridorZoneAt(getEngine().getScenarioDefinition(), veh.distanceTraveledMeters);
 
       const snapshot = buildCompactSceneSnapshot({
         scenarioId: sId,
@@ -382,6 +422,8 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         vehicle: veh,
         perception: perc,
         triggerReason,
+        zoneSpeedLimitMph: zone.speedLimitMph,
+        zoneLabel: zone.label,
       });
 
       // Record data access transparency log (Screen 14)
@@ -405,12 +447,12 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         budgetBlockReason: budgetCheck.reason,
       });
 
-      // Independent Safety Supervisor validates the proposed maneuver
+      // Independent Safety Supervisor validates the proposed maneuver against active zone speed limit
       const validation = safetyRef.current.validate({
         proposed: outcome.decision,
         perception: latestPerceptionRef.current,
         roadMemoryVerified: roadRec.verified,
-        speedLimitMph: roadRec.speedLimitMph,
+        speedLimitMph: zone.speedLimitMph,
         currentSpeedMph: vehicleAdapterRef.current.state.speedMph,
         nowMs: Date.now(),
       });
@@ -597,40 +639,81 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         syncTelemetryState();
       }
 
-      // Continuous local Safety Supervisor & reactive tactical loop (runs every 280ms when driving, zero API cost)
+      // Continuous local Safety Supervisor & Muse corridor orchestration loop (every 280ms when driving)
       localSupervisorAccumulator += dt;
       if (isRunning && localSupervisorAccumulator >= 0.28) {
         localSupervisorAccumulator = 0;
         const roadRec = roadMemoryRef.current.getRecord(def.id);
+        const zone = getCorridorZoneAt(def, adapter.state.distanceTraveledMeters);
+        const zoneChanged = zone.id !== lastZoneIdRef.current;
+        if (zoneChanged) {
+          lastZoneIdRef.current = zone.id;
+          telemetryRef.current.recordEvent({
+            scenarioId: def.id,
+            category: 'SCENARIO',
+            title: `Entered ${zone.label}`,
+            detail: `Corridor speed limit updated to ${zone.speedLimitMph} MPH.`,
+            severity: 'INFO',
+          });
+        }
+
         const engaged = autonomyStateRef.current !== 'DISENGAGED';
 
         if (engaged) {
-          // Local deterministic guard evaluates immediate hazards & signals between remote Muse decision points
-          const localSnap = buildCompactSceneSnapshot({
-            scenarioId: def.id,
-            roadRecord: roadRec,
-            vehicle: adapter.state,
-            perception: perc,
-            triggerReason: 'Continuous local safety loop',
-          });
-          const localProposal = computeDeterministicDecision(localSnap, 'Tactical local controller');
+          const activeRemoteMuse =
+            autonomyStateRef.current === 'ENGAGED_MUSE' &&
+            lastDecisionRef.current.source === 'muse-ember-remote';
+
+          let proposalToValidate: MuseDecision;
+          if (activeRemoteMuse) {
+            // Preserve Muse API's active decision rather than overwriting with deterministic controller
+            const alreadyCenteredAfterLaneChange =
+              (lastDecisionRef.current.maneuver === 'CHANGE_LANE_LEFT' ||
+                lastDecisionRef.current.maneuver === 'CHANGE_LANE_RIGHT') &&
+              !adapter.isChangingLane();
+            proposalToValidate = alreadyCenteredAfterLaneChange
+              ? { ...lastDecisionRef.current, maneuver: 'CONTINUE_IN_LANE' }
+              : lastDecisionRef.current;
+          } else {
+            const localSnap = buildCompactSceneSnapshot({
+              scenarioId: def.id,
+              roadRecord: roadRec,
+              vehicle: adapter.state,
+              perception: perc,
+              triggerReason: 'Continuous local safety loop',
+              zoneSpeedLimitMph: zone.speedLimitMph,
+              zoneLabel: zone.label,
+            });
+            proposalToValidate = computeDeterministicDecision(localSnap, 'Tactical local controller');
+          }
+
           const validation = safetyRef.current.validate({
-            proposed: localProposal,
+            proposed: proposalToValidate,
             perception: perc,
             roadMemoryVerified: roadRec.verified,
-            speedLimitMph: roadRec.speedLimitMph,
+            speedLimitMph: zone.speedLimitMph,
             currentSpeedMph: adapter.state.speedMph,
             nowMs: Date.now(),
           });
 
-          adapter.applyValidatedManeuver(validation.approvedDecision);
+          if (!activeRemoteMuse || validation.overridden) {
+            adapter.applyValidatedManeuver(validation.approvedDecision);
+          }
 
-          // Trigger a remote Muse Ember decision point only when hazard state escalates or every ~11s
+          // Query Muse Ember API continuously (~3.2s cadence), immediately on zone change, or on critical hazards
           const timeSinceMuse = now - lastMuseCallAtRef.current;
           const criticalHazard = perc.visibleObjects.some((o) => o.threatLevel === 'CRITICAL');
-          if ((criticalHazard && timeSinceMuse > 4500) || timeSinceMuse > 11500) {
+          if (
+            zoneChanged ||
+            (criticalHazard && timeSinceMuse > 2000) ||
+            timeSinceMuse > 3200
+          ) {
             void executeMuseDecisionPoint(
-              criticalHazard ? 'Critical hazard response evaluation' : 'Periodic corridor waypoint decision',
+              zoneChanged
+                ? `Entered ${zone.label} (${zone.speedLimitMph} MPH)`
+                : criticalHazard
+                  ? 'Critical hazard response evaluation'
+                  : 'Continuous Muse driving cadence',
               true
             );
           } else if (validation.supervisorState === 'SAFE_STOP_ENGAGED') {
@@ -995,6 +1078,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, [syncTelemetryState]);
 
   const scenarioDef = getEngine().getScenarioDefinition();
+  const currentCorridorZone = getCorridorZoneAt(scenarioDef, vehicleState.distanceTraveledMeters);
   const activeBlockchainMarker =
     [...blockchainMarkers].reverse().find((m) => m.verifiedByEgo) ?? blockchainMarkers[0] ?? null;
 
@@ -1005,6 +1089,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         setActiveScreen,
         scenarioId,
         scenarioDef,
+        currentCorridorZone,
         simStatus,
         autonomyState,
         selectScenario,
@@ -1031,8 +1116,10 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         museConnected,
         museCalling,
         museProbing,
+        stressTesting,
         museGatewayStatus,
         lastMuseProbe,
+        lastStressTest,
         lastMuseError,
         lastDecisionLatencyMs,
         lastDecision,
@@ -1041,6 +1128,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           executeMuseDecisionPoint(reason, true),
         refreshMuseStatus,
         probeMuseApi,
+        runMuseStressTest,
         roadMemoryRecord,
         roadLedger,
         blockchainMarkers,

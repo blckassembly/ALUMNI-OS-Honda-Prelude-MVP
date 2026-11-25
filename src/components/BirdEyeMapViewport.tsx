@@ -47,28 +47,28 @@ interface SampledPose {
  * - Leaves vivid navigation blue exclusively for the active route polyline
  */
 const MINIMALIST_CARTOGRAPHY_STYLES: google.maps.MapTypeStyle[] = [
-  { elementType: 'geometry', stylers: [{ color: '#e5e7eb' }] },
+  { elementType: 'geometry', stylers: [{ color: '#dfe3ea' }] },
   { elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
-  { elementType: 'labels.text.fill', stylers: [{ color: '#6b7280' }] },
-  { elementType: 'labels.text.stroke', stylers: [{ color: '#f3f4f6' }, { weight: 2 }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#4b5563' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#f8fafc' }, { weight: 2.5 }] },
   { featureType: 'administrative.land_parcel', stylers: [{ visibility: 'off' }] },
   { featureType: 'administrative.neighborhood', stylers: [{ visibility: 'off' }] },
   {
     featureType: 'administrative.locality',
     elementType: 'labels.text.fill',
-    stylers: [{ color: '#4b5563' }],
+    stylers: [{ color: '#1f2937' }],
   },
   { featureType: 'poi', stylers: [{ visibility: 'off' }] },
-  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#dfe3e8' }] },
+  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#d5dbe3' }] },
   { featureType: 'poi.park', elementType: 'labels', stylers: [{ visibility: 'off' }] },
   { featureType: 'transit', stylers: [{ visibility: 'off' }] },
   { featureType: 'road', elementType: 'geometry.fill', stylers: [{ color: '#ffffff' }] },
-  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#d5dae1' }] },
+  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#b8c2cf' }] },
   { featureType: 'road.local', elementType: 'labels', stylers: [{ visibility: 'off' }] },
   {
     featureType: 'road.arterial',
     elementType: 'labels.text.fill',
-    stylers: [{ color: '#7c8594' }],
+    stylers: [{ color: '#4b5563' }],
   },
   {
     featureType: 'road.highway',
@@ -78,22 +78,22 @@ const MINIMALIST_CARTOGRAPHY_STYLES: google.maps.MapTypeStyle[] = [
   {
     featureType: 'road.highway',
     elementType: 'geometry.stroke',
-    stylers: [{ color: '#cbd2dc' }],
+    stylers: [{ color: '#94a3b8' }],
   },
   {
     featureType: 'road.highway',
     elementType: 'labels.text.fill',
-    stylers: [{ color: '#4b5563' }],
+    stylers: [{ color: '#1f2937' }],
   },
   {
     featureType: 'water',
     elementType: 'geometry',
-    stylers: [{ color: '#d5dce4' }],
+    stylers: [{ color: '#c7d0dc' }],
   },
   {
     featureType: 'water',
     elementType: 'labels.text.fill',
-    stylers: [{ color: '#8b95a5' }],
+    stylers: [{ color: '#64748b' }],
   },
 ];
 

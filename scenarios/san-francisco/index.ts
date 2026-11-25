@@ -18,6 +18,15 @@ export interface ScenarioIntersectionDef {
   cycleOffsetSec: number;
 }
 
+export interface CorridorZoneDef {
+  id: 'LOCAL_OAKLAND_MARATHON' | 'BRIDGE_CROSSING' | 'LOCAL_SF_WHARF';
+  label: string;
+  startMeters: number;
+  endMeters: number;
+  speedLimitMph: number;
+  isBridge: boolean;
+}
+
 export interface ScenarioMapRouteConfig {
   originQuery: string;
   destinationQuery: string;
@@ -36,6 +45,7 @@ export interface ScenarioDefinition {
   destinationLabel: string;
   totalLengthMeters: number;
   speedLimitMph: number;
+  zones: CorridorZoneDef[];
   laneCenters: number[]; // Forward lanes X positions
   opposingLaneCenters: number[];
   startLaneIndex: number;
@@ -50,46 +60,89 @@ export interface ScenarioDefinition {
   initialTraffic: ScenarioTrafficSeed[];
 }
 
+export function getCorridorZoneAt(
+  scenario: ScenarioDefinition,
+  distanceMeters: number
+): CorridorZoneDef {
+  return (
+    scenario.zones.find((z) => distanceMeters >= z.startMeters && distanceMeters < z.endMeters) ??
+    scenario.zones[scenario.zones.length - 1]
+  );
+}
+
 export const SAN_FRANCISCO_SCENARIO: ScenarioDefinition = {
   id: 'san-francisco',
   code: 'CORRIDOR 01',
-  name: 'Oakland Marathon → San Francisco Wharf',
-  subtitle: 'I-80 Westbound · San Francisco–Oakland Bay Bridge Crossing',
+  name: 'Oakland Marathon → Bridge → San Francisco Wharf',
+  subtitle: 'Local Oakland Start → Bay Bridge Crossing → Local Waterfront Arrival',
   originLabel: 'Oakland Marathon · Frank H. Ogawa Plaza',
   destinationLabel: "Fisherman's Wharf · San Francisco",
   totalLengthMeters: 2200,
-  speedLimitMph: 50,
-  laneCenters: [-1.85, 1.85], // Lane 0 (left fast lane), Lane 1 (right cruise lane)
+  speedLimitMph: 40,
+  zones: [
+    {
+      id: 'LOCAL_OAKLAND_MARATHON',
+      label: 'LOCAL · OAKLAND MARATHON',
+      startMeters: 0,
+      endMeters: 520,
+      speedLimitMph: 25,
+      isBridge: false,
+    },
+    {
+      id: 'BRIDGE_CROSSING',
+      label: 'BRIDGE SPAN · I-80 W',
+      startMeters: 520,
+      endMeters: 1620,
+      speedLimitMph: 40,
+      isBridge: true,
+    },
+    {
+      id: 'LOCAL_SF_WHARF',
+      label: "LOCAL · SF EMBARCADERO / WHARF",
+      startMeters: 1620,
+      endMeters: 2200,
+      speedLimitMph: 25,
+      isBridge: false,
+    },
+  ],
+  laneCenters: [-1.85, 1.85], // Lane 0 (left lane), Lane 1 (right lane)
   opposingLaneCenters: [-6.4, -10.1],
   startLaneIndex: 1,
-  // Bright minimalist white / light-gray semantic studio atmosphere
-  skyColorHex: 0xf4f5f7,
-  fogColorHex: 0xf4f5f7,
-  fogDensity: 0.0085,
+  // High-contrast crisp studio atmosphere
+  skyColorHex: 0xf7f8fa,
+  fogColorHex: 0xf7f8fa,
+  fogDensity: 0.0072,
   mapRouteConfig: {
     originQuery: 'Frank H. Ogawa Plaza, Oakland, CA',
     destinationQuery: "Fisherman's Wharf, San Francisco, CA",
     initialCenter: { lat: 37.8051, lng: -122.2725 },
-    birdEyeZoom: 15.8,
+    birdEyeZoom: 16.0,
     overviewZoom: 12.2,
     initialHeadingDeg: 276,
   },
-  conflictName: 'Bay Bridge Lane Closure + Work Cones',
+  conflictName: 'Bridge Lane Closure + Work Cones',
   conflictDescription:
-    'Maintenance truck with safety-orange traffic cones closes the right lane mid-span on the San Francisco–Oakland Bay Bridge.',
-  conflictTriggerZ: 680,
-  intersections: [],
-  // Simplified matte clay-gray surrounding vehicles matching semantic driving visualization
+    'Maintenance truck with safety-orange traffic cones closes the right lane mid-span on the bridge.',
+  conflictTriggerZ: 760,
+  intersections: [
+    { id: 'OAK-INT-01', label: '14th St & Broadway (Marathon Zone)', zMeters: 185, cycleOffsetSec: 2 },
+    { id: 'OAK-INT-02', label: 'Grand Ave Bridge On-Ramp', zMeters: 440, cycleOffsetSec: 9 },
+    { id: 'SF-INT-01', label: 'Embarcadero & Ferry Plaza', zMeters: 1760, cycleOffsetSec: 5 },
+    { id: 'SF-INT-02', label: 'Beach St · Fisherman’s Wharf Approach', zMeters: 2040, cycleOffsetSec: 11 },
+  ],
+  // Higher-contrast slate-gray clay traffic vehicles so they stand out sharply on white-clay roads
   initialTraffic: [
-    { id: 'BB-CAR-01', type: 'VEHICLE', label: 'Sedan · Lane 2', laneIndex: 1, zOffsetFromStart: 62, speedMph: 41, colorHex: 0x9ca3af },
-    { id: 'BB-CAR-02', type: 'VEHICLE', label: 'SUV · Lane 1', laneIndex: 0, zOffsetFromStart: 125, speedMph: 46, colorHex: 0x7c8594 },
-    { id: 'BB-CAR-03', type: 'TRUCK', label: 'Box Truck · Lane 1', laneIndex: 0, zOffsetFromStart: 220, speedMph: 39, colorHex: 0x8b94a3 },
-    { id: 'BB-CAR-04', type: 'VEHICLE', label: 'Hatchback · Lane 2', laneIndex: 1, zOffsetFromStart: 310, speedMph: 44, colorHex: 0xaab2bf },
-    { id: 'BB-CAR-05', type: 'VEHICLE', label: 'Crossover · Lane 1', laneIndex: 0, zOffsetFromStart: 440, speedMph: 47, colorHex: 0x6b7280 },
-    { id: 'BB-CAR-06', type: 'TRUCK', label: 'Freight Van · Lane 2', laneIndex: 1, zOffsetFromStart: 610, speedMph: 38, colorHex: 0x94a3b8 },
-    { id: 'BB-CAR-07', type: 'VEHICLE', label: 'Coupe · Lane 1', laneIndex: 0, zOffsetFromStart: 860, speedMph: 48, colorHex: 0x86909e },
-    { id: 'BB-OPP-01', type: 'VEHICLE', label: 'Eastbound SUV', laneIndex: 0, zOffsetFromStart: 140, speedMph: 48, colorHex: 0xb8c0cc, opposing: true },
-    { id: 'BB-OPP-02', type: 'TRUCK', label: 'Eastbound Cargo', laneIndex: 1, zOffsetFromStart: 420, speedMph: 42, colorHex: 0xc2c9d4, opposing: true },
-    { id: 'BB-OPP-03', type: 'VEHICLE', label: 'Eastbound Sedan', laneIndex: 0, zOffsetFromStart: 780, speedMph: 46, colorHex: 0xb4bcc8, opposing: true },
+    { id: 'CORR-CAR-01', type: 'VEHICLE', label: 'Sedan · Lane 1', laneIndex: 0, zOffsetFromStart: 88, speedMph: 23, colorHex: 0x4b5563 },
+    { id: 'CORR-CAR-02', type: 'VEHICLE', label: 'SUV · Lane 2', laneIndex: 1, zOffsetFromStart: 195, speedMph: 24, colorHex: 0x64748b },
+    { id: 'CORR-CAR-03', type: 'TRUCK', label: 'Utility Van · Lane 1', laneIndex: 0, zOffsetFromStart: 360, speedMph: 24, colorHex: 0x52525b },
+    { id: 'CORR-CAR-04', type: 'VEHICLE', label: 'Hatchback · Lane 2', laneIndex: 1, zOffsetFromStart: 580, speedMph: 34, colorHex: 0x475569 },
+    { id: 'CORR-CAR-05', type: 'VEHICLE', label: 'Crossover · Lane 1', laneIndex: 0, zOffsetFromStart: 820, speedMph: 38, colorHex: 0x334155 },
+    { id: 'CORR-CAR-06', type: 'TRUCK', label: 'Box Truck · Lane 2', laneIndex: 1, zOffsetFromStart: 1140, speedMph: 34, colorHex: 0x52525b },
+    { id: 'CORR-CAR-07', type: 'VEHICLE', label: 'Coupe · Lane 1', laneIndex: 0, zOffsetFromStart: 1510, speedMph: 35, colorHex: 0x475569 },
+    { id: 'CORR-CAR-08', type: 'VEHICLE', label: 'Wharf Shuttle · Lane 2', laneIndex: 1, zOffsetFromStart: 1840, speedMph: 22, colorHex: 0x64748b },
+    { id: 'CORR-OPP-01', type: 'VEHICLE', label: 'Eastbound SUV', laneIndex: 0, zOffsetFromStart: 150, speedMph: 24, colorHex: 0x94a3b8, opposing: true },
+    { id: 'CORR-OPP-02', type: 'TRUCK', label: 'Eastbound Cargo', laneIndex: 1, zOffsetFromStart: 620, speedMph: 36, colorHex: 0x94a3b8, opposing: true },
+    { id: 'CORR-OPP-03', type: 'VEHICLE', label: 'Eastbound Sedan', laneIndex: 0, zOffsetFromStart: 1280, speedMph: 36, colorHex: 0x94a3b8, opposing: true },
+    { id: 'CORR-OPP-04', type: 'VEHICLE', label: 'Waterfront Taxi', laneIndex: 0, zOffsetFromStart: 1820, speedMph: 22, colorHex: 0x94a3b8, opposing: true },
   ],
 };

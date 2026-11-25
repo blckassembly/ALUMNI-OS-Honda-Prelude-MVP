@@ -78,17 +78,17 @@ export function buildHondaPreludeModel(contactShadowTex: THREE.Texture): HondaPr
   });
 
   const leftIndicatorMaterial = new THREE.MeshStandardMaterial({
-    color: 0x92400e,
+    color: 0xd97706,
     emissive: 0xf59e0b,
     emissiveIntensity: 0.04,
-    roughness: 0.25,
+    roughness: 0.2,
   });
 
   const rightIndicatorMaterial = new THREE.MeshStandardMaterial({
-    color: 0x92400e,
+    color: 0xd97706,
     emissive: 0xf59e0b,
     emissiveIntensity: 0.04,
-    roughness: 0.25,
+    roughness: 0.2,
   });
 
   const sensorRingMaterial = new THREE.MeshStandardMaterial({
@@ -106,7 +106,7 @@ export function buildHondaPreludeModel(contactShadowTex: THREE.Texture): HondaPr
       map: contactShadowTex,
       transparent: true,
       depthWrite: false,
-      opacity: 0.85,
+      opacity: 0.9,
     })
   );
   shadowPlane.rotation.x = -Math.PI / 2;
@@ -133,7 +133,6 @@ export function buildHondaPreludeModel(contactShadowTex: THREE.Texture): HondaPr
     bevelSegments: 3,
   });
   hullGeo.center();
-  // Rotate so profile X (+front) maps to -Z (forward), extrusion depth maps to X (width)
   hullGeo.rotateY(Math.PI / 2);
   const hullMesh = new THREE.Mesh(hullGeo, bodyPaintMat);
   hullMesh.position.set(0, 0.56, 0);
@@ -184,17 +183,17 @@ export function buildHondaPreludeModel(contactShadowTex: THREE.Texture): HondaPr
   frontDrlBar.position.set(0, 0.68, -2.24);
   root.add(frontDrlBar);
 
-  // 7. Rear full-width taillight bar + turn indicators + ducktail spoiler + dual exhausts
+  // 7. Rear full-width taillight bar + crisp wide amber turn indicators + ducktail spoiler + dual exhausts
   const rearLightBar = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.075, 0.08), brakeLightMaterial);
-  rearLightBar.position.set(0, 0.77, 2.24);
+  rearLightBar.position.set(0, 0.78, 2.24);
   root.add(rearLightBar);
 
-  const leftSignalMesh = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.055, 0.09), leftIndicatorMaterial);
-  leftSignalMesh.position.set(-0.74, 0.68, 2.24);
+  const leftSignalMesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.085, 0.11), leftIndicatorMaterial);
+  leftSignalMesh.position.set(-0.68, 0.68, 2.25);
   root.add(leftSignalMesh);
 
-  const rightSignalMesh = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.055, 0.09), rightIndicatorMaterial);
-  rightSignalMesh.position.set(0.74, 0.68, 2.24);
+  const rightSignalMesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.085, 0.11), rightIndicatorMaterial);
+  rightSignalMesh.position.set(0.68, 0.68, 2.25);
   root.add(rightSignalMesh);
 
   const spoiler = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.05, 0.2), darkCarbonTrimMat);
@@ -210,13 +209,18 @@ export function buildHondaPreludeModel(contactShadowTex: THREE.Texture): HondaPr
     root.add(tip);
   }
 
-  // 8. Side wing mirrors (also house left/right side cameras)
+  // 8. Side wing mirrors with amber turn-signal repeaters visible from elevated camera
   for (const side of [-1, 1]) {
     const mirrorGroup = new THREE.Group();
     const stalk = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.06), darkCarbonTrimMat);
     const housing = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.09, 0.14), bodyPaintMat);
     housing.position.set(side * 0.09, 0.03, 0);
-    mirrorGroup.add(stalk, housing);
+    const repeater = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.035, 0.06),
+      side < 0 ? leftIndicatorMaterial : rightIndicatorMaterial
+    );
+    repeater.position.set(side * 0.1, 0.04, 0.05);
+    mirrorGroup.add(stalk, housing, repeater);
     mirrorGroup.position.set(side * 0.92, 0.96, -0.52);
     root.add(mirrorGroup);
   }
@@ -288,9 +292,9 @@ export function buildHondaPreludeModel(contactShadowTex: THREE.Texture): HondaPr
         p.rotation.y = steerRad;
       }
       brakeLightMaterial.emissiveIntensity = braking ? 2.8 : 0.75;
-      const blinkOn = Math.floor(elapsedSec * 2.5) % 2 === 0;
-      leftIndicatorMaterial.emissiveIntensity = turnSignal === 'LEFT' && blinkOn ? 2.6 : 0.05;
-      rightIndicatorMaterial.emissiveIntensity = turnSignal === 'RIGHT' && blinkOn ? 2.6 : 0.05;
+      const blinkOn = Math.floor(elapsedSec * 2.8) % 2 === 0;
+      leftIndicatorMaterial.emissiveIntensity = turnSignal === 'LEFT' && blinkOn ? 5.5 : 0.04;
+      rightIndicatorMaterial.emissiveIntensity = turnSignal === 'RIGHT' && blinkOn ? 5.5 : 0.04;
       sensorRingMaterial.emissiveIntensity = autonomyActive ? 1.65 : 0.35;
     },
   };

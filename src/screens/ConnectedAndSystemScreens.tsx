@@ -122,13 +122,16 @@ export const Screen12Connectivity: React.FC = () => {
     setOfflineMode,
     museConnected,
     museProbing,
+    stressTesting,
     museGatewayStatus,
     lastMuseProbe,
+    lastStressTest,
     lastMuseError,
     lastDecisionLatencyMs,
     roadMemoryRecord,
     budget,
     probeMuseApi,
+    runMuseStressTest,
   } = useSimulation();
 
   const providerLabel =
@@ -204,12 +207,23 @@ export const Screen12Connectivity: React.FC = () => {
           <MetricRow label="Cached Known-Road Cache" value={`${roadMemoryRecord.recordId} (LOCAL CACHE READY)`} tone="cyan" />
           <MetricRow label="Remote Calls / Fallback Calls" value={`${budget.remoteCalls} remote · ${budget.fallbackCalls} local`} />
 
+          {museGatewayStatus?.externalMuseConfigWarning && (
+            <SubCard className="mt-3 p-2.5 text-xs border-alumni-caution/50 bg-alumni-caution-bg/50">
+              <div className="font-mono-num text-[10px] font-bold text-alumni-caution">
+                ENV CONFIG AUTO-CORRECTED
+              </div>
+              <div className="text-alumni-text-strong mt-0.5">
+                {museGatewayStatus.externalMuseConfigWarning}
+              </div>
+            </SubCard>
+          )}
+
           {lastMuseProbe && (
             <SubCard className="mt-3 p-2.5 text-xs border-alumni-cyan/28">
               <div className="flex items-center justify-between font-mono-num text-[10px]">
                 <span className="text-alumni-text-muted">LAST LIVE MUSE API PROBE</span>
                 <span className={lastMuseProbe.ok ? 'text-alumni-nominal' : 'text-alumni-caution'}>
-                  {lastMuseProbe.ok ? `OK · ${lastMuseProbe.latencyMs}ms` : 'ERROR'}
+                  {lastMuseProbe.ok ? `OK · ${lastMuseProbe.latencyMs}ms` : 'UPSTREAM ERROR'}
                 </span>
               </div>
               <div className="text-alumni-text-strong mt-1">
@@ -217,6 +231,30 @@ export const Screen12Connectivity: React.FC = () => {
                   ? `${lastMuseProbe.decision?.maneuver ?? 'LOCAL'} (${lastMuseProbe.decision?.targetSpeedMph ?? 0} MPH) — ${lastMuseProbe.decision?.rationale ?? 'Verified'}`
                   : lastMuseProbe.error}
               </div>
+            </SubCard>
+          )}
+
+          {lastStressTest && (
+            <SubCard className="mt-3 p-2.5 text-xs border-alumni-cyan/35">
+              <div className="flex items-center justify-between font-mono-num text-[10px]">
+                <span className="text-alumni-text-muted">
+                  STRESS TEST ({lastStressTest.totalRequests} REQS · {lastStressTest.concurrency}x CONCURRENCY)
+                </span>
+                <span className={lastStressTest.ok ? 'text-alumni-nominal' : 'text-alumni-caution'}>
+                  {lastStressTest.succeeded}/{lastStressTest.totalRequests} OK · {lastStressTest.failoverCount} FAILOVERS
+                </span>
+              </div>
+              <div className="mt-1 font-mono-num text-[11px] text-alumni-cyan">
+                LATENCY: MIN {lastStressTest.latencyStatsMs.min}ms · P50 {lastStressTest.latencyStatsMs.p50}ms · P95{' '}
+                {lastStressTest.latencyStatsMs.p95}ms · MAX {lastStressTest.latencyStatsMs.max}ms
+              </div>
+              {lastStressTest.detectedProblems.length > 0 && (
+                <div className="mt-1.5 space-y-1 text-[11px] text-alumni-caution">
+                  {lastStressTest.detectedProblems.map((prob, idx) => (
+                    <div key={idx}>• {prob}</div>
+                  ))}
+                </div>
+              )}
             </SubCard>
           )}
 
@@ -229,6 +267,15 @@ export const Screen12Connectivity: React.FC = () => {
 
         <div className="flex items-center justify-end gap-2 pt-3 border-t border-alumni-cyan/18">
           <ActionButton
+            variant="caution"
+            size="sm"
+            disabled={stressTesting || offlineMode}
+            onClick={() => void runMuseStressTest(true)}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${stressTesting ? 'animate-spin' : ''}`} />
+            {stressTesting ? 'STRESS TESTING…' : 'STRESS TEST API'}
+          </ActionButton>
+          <ActionButton
             variant="secondary"
             size="sm"
             disabled={museProbing || offlineMode}
@@ -240,27 +287,52 @@ export const Screen12Connectivity: React.FC = () => {
         </div>
       </Panel>
 
-      <Panel as="aside" padding="lg" className="col-span-12 lg:col-span-5 flex flex-col justify-between">
+      <Panel as="aside" padding="lg" className="col-span-12 lg:col-span-5 flex flex-col justify-between overflow-y-auto alumni-scroll">
         <div>
-          <PanelHeader title="FAIL-SAFE DISCONNECTION RULES" />
-          <div className="space-y-3 text-xs text-alumni-text-secondary">
+          <PanelHeader
+            title="REDUNDANT COMPUTING ARCHITECTURE"
+            right={
+              <StatusLabel tone="cyan">
+                FAILOVERS: {museGatewayStatus?.redundantArchitecture?.totalFailovers ?? 0}
+              </StatusLabel>
+            }
+          />
+          <div className="space-y-2.5 text-xs text-alumni-text-secondary">
+            {(museGatewayStatus?.redundantArchitecture?.nodes ?? []).map((node) => (
+              <SubCard key={node.id}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-display font-bold text-alumni-cyan">
+                    {node.role.replace('_', ' ')} · {node.label}
+                  </div>
+                  <StatusLabel
+                    tone={
+                      node.status === 'ONLINE'
+                        ? 'nominal'
+                        : node.status === 'STANDBY'
+                          ? 'cyan'
+                          : 'caution'
+                    }
+                  >
+                    {node.status}
+                  </StatusLabel>
+                </div>
+                <div className="mt-1 font-mono-num text-[10px] text-alumni-text-muted">
+                  OK: {node.successCount} · ERR: {node.errorCount}
+                  {node.lastLatencyMs !== null ? ` · LAST ${node.lastLatencyMs}ms` : ''}
+                </div>
+                {node.lastError && (
+                  <div className="mt-1 text-[11px] text-alumni-caution break-words">
+                    {node.lastError}
+                  </div>
+                )}
+              </SubCard>
+            ))}
+
             <SubCard>
               <div className="font-display font-bold text-alumni-cyan mb-1">
-                1. Zero Dependence on Continuous Cloud Stream
+                Private Blockchain Map (Zero-Hallucination Edge Lock)
               </div>
-              Local deterministic physics execute at 60Hz inside the browser. Remote AI calls occur only at sparse decision points.
-            </SubCard>
-            <SubCard>
-              <div className="font-display font-bold text-alumni-cyan mb-1">
-                2. Instant Offline Fallback
-              </div>
-              If network drops, latency exceeds timeout, or the $10 budget reserve threshold is reached, ALUMNI OS transitions to the local deterministic controller without halting the 3D simulation.
-            </SubCard>
-            <SubCard>
-              <div className="font-display font-bold text-alumni-cyan mb-1">
-                3. Private Blockchain Map (GPS-Free Memory)
-              </div>
-              Oakland Marathon to San Francisco Wharf spatial blocks are stored locally on a private hash-chained ledger so Muse verifies location and prior-car actions even if satellite, GPS, or cellular drops.
+              Oakland Marathon to San Francisco Wharf spatial blocks remain verified locally so Muse and Node C maintain exact lane/speed control even if external APIs rate-limit or fail.
             </SubCard>
           </div>
         </div>

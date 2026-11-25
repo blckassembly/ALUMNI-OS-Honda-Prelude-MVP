@@ -30,7 +30,12 @@ export interface VehicleTelemetryState {
 
 export class HondaPreludeVehicleAdapter {
   public state: VehicleTelemetryState;
-  private laneCenters: number[] = [-1.8, 1.8];
+  private laneCenters: number[] = [-1.85, 1.85];
+  // Pre-signal lead-in timer (seconds): vehicle flashes left/right blinker BEFORE moving laterally
+  private signalLeadRemainingSec = 0;
+  // Post-centering hold timer so turn signal remains cleanly visible as maneuver completes
+  private signalHoldRemainingSec = 0;
+  private pendingLaneChange = false;
 
   constructor() {
     this.state = {
@@ -50,7 +55,7 @@ export class HondaPreludeVehicleAdapter {
       driveMode: 'COMFORT',
       laneIndex: 1,
       targetLaneIndex: 1,
-      lateralOffsetMeters: 1.8,
+      lateralOffsetMeters: 1.85,
       distanceTraveledMeters: 0,
       headingRad: 0,
       wheelRotationRad: 0,
@@ -64,6 +69,9 @@ export class HondaPreludeVehicleAdapter {
     this.state.laneIndex = startLaneIndex;
     this.state.targetLaneIndex = startLaneIndex;
     this.state.lateralOffsetMeters = laneCenters[startLaneIndex] ?? 0;
+    this.signalLeadRemainingSec = 0;
+    this.signalHoldRemainingSec = 0;
+    this.pendingLaneChange = false;
   }
 
   public reset(startLaneIndex: number): void {
@@ -81,10 +89,18 @@ export class HondaPreludeVehicleAdapter {
     this.state.distanceTraveledMeters = 0;
     this.state.headingRad = 0;
     this.state.activeManeuver = 'REQUEST_STOP';
+    this.signalLeadRemainingSec = 0;
+    this.signalHoldRemainingSec = 0;
+    this.pendingLaneChange = false;
   }
 
   public setDriveMode(mode: DriveMode): void {
     this.state.driveMode = mode;
+  }
+
+  public isChangingLane(): boolean {
+    const targetX = this.laneCenters[this.state.targetLaneIndex] ?? 0;
+    return this.pendingLaneChange || Math.abs(targetX - this.state.lateralOffsetMeters) > 0.12;
   }
 
   public applyValidatedManeuver(decision: MuseDecision): void {
@@ -96,17 +112,35 @@ export class HondaPreludeVehicleAdapter {
       if (nextLane !== this.state.targetLaneIndex) {
         this.state.targetLaneIndex = nextLane;
         this.state.turnSignal = 'LEFT';
+        this.signalLeadRemainingSec = 1.65; // Flash left signal 1.65s BEFORE shifting lane
+        this.signalHoldRemainingSec = 0.5;
+        this.pendingLaneChange = true;
+      } else if (this.isChangingLane()) {
+        this.state.turnSignal = 'LEFT';
       }
     } else if (decision.maneuver === 'CHANGE_LANE_RIGHT') {
       const nextLane = Math.min(this.laneCenters.length - 1, this.state.laneIndex + 1);
       if (nextLane !== this.state.targetLaneIndex) {
         this.state.targetLaneIndex = nextLane;
         this.state.turnSignal = 'RIGHT';
+        this.signalLeadRemainingSec = 1.65; // Flash right signal 1.65s BEFORE shifting lane
+        this.signalHoldRemainingSec = 0.5;
+        this.pendingLaneChange = true;
+      } else if (this.isChangingLane()) {
+        this.state.turnSignal = 'RIGHT';
       }
     } else if (decision.maneuver === 'TURN_WHEN_PERMITTED') {
       this.state.turnSignal = 'RIGHT';
+      this.signalHoldRemainingSec = 1.2;
     } else {
-      if (Math.abs(this.state.lateralOffsetMeters - (this.laneCenters[this.state.targetLaneIndex] ?? 0)) < 0.2) {
+      // Do NOT turn off turn signal while a lane change is still signaling or gliding across lanes
+      const targetX = this.laneCenters[this.state.targetLaneIndex] ?? 0;
+      const settled =
+        !this.pendingLaneChange &&
+        this.signalLeadRemainingSec <= 0 &&
+        this.signalHoldRemainingSec <= 0 &&
+        Math.abs(this.state.lateralOffsetMeters - targetX) < 0.08;
+      if (settled) {
         this.state.turnSignal = 'OFF';
       }
     }
@@ -118,7 +152,7 @@ export class HondaPreludeVehicleAdapter {
     if (!isRunning || isFinished) {
       if (isFinished) {
         this.state.targetSpeedMph = 0;
-        const decel = 22 * clampedDt;
+        const decel = 16 * clampedDt;
         this.state.speedMph = Math.max(0, this.state.speedMph - decel);
         this.state.braking = true;
         this.state.brakePct = this.state.speedMph > 0.2 ? 65 : 100;
@@ -130,28 +164,31 @@ export class HondaPreludeVehicleAdapter {
 
     this.state.gear = 'D';
 
-    // Longitudinal acceleration / braking dynamics
+    // Calm, natural longitudinal acceleration & braking dynamics
     const speedError = this.state.targetSpeedMph - this.state.speedMph;
     const modeAccelScale =
-      this.state.driveMode === 'SPORT' ? 1.25 : this.state.driveMode === 'ECO' ? 0.85 : 1.0;
+      this.state.driveMode === 'SPORT' ? 1.15 : this.state.driveMode === 'ECO' ? 0.8 : 0.95;
 
     if (speedError > 0.35) {
-      const accelMphPerSec = Math.min(13 * modeAccelScale, speedError * 1.45);
-      this.state.speedMph = Math.min(this.state.targetSpeedMph, this.state.speedMph + accelMphPerSec * clampedDt);
-      this.state.throttlePct = Math.min(100, Math.round((accelMphPerSec / 14) * 100));
+      const accelMphPerSec = Math.min(5.6 * modeAccelScale, Math.max(1.2, speedError * 0.72));
+      this.state.speedMph = Math.min(
+        this.state.targetSpeedMph,
+        this.state.speedMph + accelMphPerSec * clampedDt
+      );
+      this.state.throttlePct = Math.min(100, Math.round((accelMphPerSec / 8) * 100));
       this.state.brakePct = 0;
       this.state.braking = false;
     } else if (speedError < -0.35) {
       const urgentStop = this.state.activeManeuver === 'REQUEST_STOP' || this.state.targetSpeedMph === 0;
-      const maxDecel = urgentStop ? 28 : 16;
-      const decelMphPerSec = Math.min(maxDecel, Math.abs(speedError) * (urgentStop ? 2.4 : 1.5));
+      const maxDecel = urgentStop ? 20 : 9.5;
+      const decelMphPerSec = Math.min(maxDecel, Math.max(1.6, Math.abs(speedError) * (urgentStop ? 1.8 : 1.05)));
       this.state.speedMph = Math.max(0, this.state.speedMph - decelMphPerSec * clampedDt);
       this.state.throttlePct = 0;
-      this.state.brakePct = Math.min(100, Math.round((decelMphPerSec / 28) * 100));
+      this.state.brakePct = Math.min(100, Math.round((decelMphPerSec / 20) * 100));
       this.state.braking = true;
     } else {
       this.state.speedMph = Math.max(0, this.state.targetSpeedMph);
-      this.state.throttlePct = this.state.speedMph > 1 ? 18 : 0;
+      this.state.throttlePct = this.state.speedMph > 1 ? 16 : 0;
       this.state.brakePct = this.state.speedMph <= 0.2 ? 100 : 0;
       this.state.braking = this.state.speedMph <= 0.2;
     }
@@ -160,31 +197,42 @@ export class HondaPreludeVehicleAdapter {
     const speedMps = this.state.speedMph * 0.44704;
     const deltaMeters = speedMps * clampedDt;
     this.state.distanceTraveledMeters += deltaMeters;
-    this.state.wheelRotationRad += deltaMeters / 0.34; // ~0.34m wheel radius
+    this.state.wheelRotationRad += deltaMeters / 0.34;
 
     // Virtual range depletion
     const milesDelta = deltaMeters / 1609.34;
     this.state.rangeMiles = Math.max(12, this.state.rangeMiles - milesDelta * 1.12);
     this.state.batteryPct = Math.max(5, Math.min(100, Math.round((this.state.rangeMiles / 342) * 100)));
 
-    // Lateral lane-following & lane-change controller
+    // Pre-signal lead-in: keep holding current lane while turn indicator flashes cleanly before moving
+    if (this.signalLeadRemainingSec > 0) {
+      this.signalLeadRemainingSec = Math.max(0, this.signalLeadRemainingSec - clampedDt);
+      this.state.headingRad *= 0.9;
+      this.state.steeringAngleDeg *= 0.9;
+      return;
+    }
+
+    // Smooth, unhurried lane-following & lane-change controller (~4.5s glide across 3.7m lane)
     const targetX = this.laneCenters[this.state.targetLaneIndex] ?? 0;
     const lateralError = targetX - this.state.lateralOffsetMeters;
-    const maxLateralSpeed = Math.min(2.3, Math.max(0.4, speedMps * 0.16));
-    const lateralVel = Math.max(-maxLateralSpeed, Math.min(maxLateralSpeed, lateralError * 2.4));
+    const maxLateralSpeed = Math.min(0.86, Math.max(0.28, speedMps * 0.085));
+    const lateralVel = Math.max(-maxLateralSpeed, Math.min(maxLateralSpeed, lateralError * 0.95));
 
     if (speedMps > 0.2) {
       this.state.lateralOffsetMeters += lateralVel * clampedDt;
-      this.state.headingRad = Math.atan2(-lateralVel, Math.max(4.5, speedMps)) * 0.72;
-      this.state.steeringAngleDeg = Math.max(-24, Math.min(24, (lateralVel / 2.2) * 16));
+      this.state.headingRad = Math.atan2(-lateralVel, Math.max(5.5, speedMps)) * 0.85;
+      this.state.steeringAngleDeg = Math.max(-18, Math.min(18, (lateralVel / 0.9) * 12));
     } else {
       this.state.headingRad *= 0.85;
       this.state.steeringAngleDeg *= 0.85;
     }
 
-    if (Math.abs(lateralError) < 0.18) {
+    if (Math.abs(lateralError) < 0.08) {
       this.state.laneIndex = this.state.targetLaneIndex;
-      if (this.state.activeManeuver !== 'TURN_WHEN_PERMITTED') {
+      this.pendingLaneChange = false;
+      if (this.signalHoldRemainingSec > 0) {
+        this.signalHoldRemainingSec = Math.max(0, this.signalHoldRemainingSec - clampedDt);
+      } else if (this.state.activeManeuver !== 'TURN_WHEN_PERMITTED') {
         this.state.turnSignal = 'OFF';
       }
     }

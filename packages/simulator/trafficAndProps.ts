@@ -192,19 +192,20 @@ export function buildBridgeConflictHazard(textures: ProceduralTexturePack): THRE
 }
 
 /**
- * Minimalist Clay-Like San Francisco–Oakland Bay Bridge World:
- * Infinite bright light-gray ground plane, crisp off-white road deck, low matte barriers,
- * and sculptural clay-white Bay Bridge suspension towers & cables fading smoothly into fog.
+ * Three-Zone Minimalist Clay-Like World:
+ * 1) Local Oakland Marathon Start (0m - 520m): sidewalks, city blocks, marathon start arch, local crosswalks
+ * 2) Bridge Crossing (520m - 1620m): bridge deck barriers, towers & suspension cables
+ * 3) Local San Francisco Embarcadero / Fisherman's Wharf (1620m - 2200m): local curbs, waterfront clay buildings & crosswalks
  */
 export function buildSanFranciscoWorld(textures: ProceduralTexturePack): THREE.Group {
   const world = new THREE.Group();
   const totalLen = 2600;
 
-  // 1. Infinite minimalist light-gray studio/horizon ground plane (zero dark void)
+  // 1. High-contrast cool light-gray ground plane
   const groundGeo = new THREE.PlaneGeometry(900, totalLen + 600);
   groundGeo.rotateX(-Math.PI / 2);
   const groundMat = new THREE.MeshStandardMaterial({
-    color: 0xedeff3,
+    color: 0xe3e7ee,
     roughness: 0.96,
     metalness: 0.0,
   });
@@ -212,12 +213,12 @@ export function buildSanFranciscoWorld(textures: ProceduralTexturePack): THREE.G
   ground.position.set(-4.1, -0.06, -totalLen / 2 + 160);
   world.add(ground);
 
-  // 2. Clean semantic highway deck (width = 16.4m covering opposing + forward lanes)
+  // 2. Clean high-contrast semantic road deck (width = 16.4m)
   const deckGeo = new THREE.PlaneGeometry(16.4, totalLen);
   deckGeo.rotateX(-Math.PI / 2);
   const deckMat = new THREE.MeshStandardMaterial({
     map: textures.asphaltSF,
-    roughness: 0.92,
+    roughness: 0.9,
     metalness: 0.0,
   });
   const deck = new THREE.Mesh(deckGeo, deckMat);
@@ -225,55 +226,131 @@ export function buildSanFranciscoWorld(textures: ProceduralTexturePack): THREE.G
   deck.receiveShadow = true;
   world.add(deck);
 
-  // 3. Minimalist matte clay-gray barriers & subtle Bay Bridge architectural rhythm
-  const barrierMat = new THREE.MeshStandardMaterial({
-    color: 0xdce1e8,
+  const curbMat = new THREE.MeshStandardMaterial({
+    color: 0xcbd5e1,
     roughness: 0.88,
     metalness: 0.04,
   });
-  const towerClayMat = new THREE.MeshStandardMaterial({
-    color: 0xd5dce5,
-    roughness: 0.84,
+  const cityBuildingMat = new THREE.MeshStandardMaterial({
+    color: 0xd1d7e0,
+    roughness: 0.85,
+    metalness: 0.05,
+  });
+  const cityAccentMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    roughness: 0.78,
     metalness: 0.08,
   });
+  const towerClayMat = new THREE.MeshStandardMaterial({
+    color: 0xb8c2cf,
+    roughness: 0.8,
+    metalness: 0.1,
+  });
   const cableClayMat = new THREE.MeshStandardMaterial({
-    color: 0xc2cbd7,
-    roughness: 0.78,
+    color: 0x94a3b8,
+    roughness: 0.75,
     metalness: 0.12,
   });
 
+  // Helper to create crosswalk stripes on local city streets
+  const addLocalCrosswalk = (zPos: number) => {
+    const cwGroup = new THREE.Group();
+    const stripeGeo = new THREE.PlaneGeometry(0.65, 2.8);
+    stripeGeo.rotateX(-Math.PI / 2);
+    const stripeMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
+    for (let sx = -11.2; sx <= 3.2; sx += 1.45) {
+      const stripe = new THREE.Mesh(stripeGeo, stripeMat);
+      stripe.position.set(sx, 0.015, zPos);
+      cwGroup.add(stripe);
+    }
+    world.add(cwGroup);
+  };
+
+  // =========================================================================
+  // ZONE 1: LOCAL OAKLAND MARATHON START (z = +80 to -520)
+  // =========================================================================
+  for (const xSide of [-13.6, 5.4]) {
+    const sidewalk = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.16, 620), curbMat);
+    sidewalk.position.set(xSide, 0.08, -220);
+    sidewalk.receiveShadow = true;
+    world.add(sidewalk);
+  }
+
+  // Marathon Start Gantry Arch at z = -22m
+  const gantry = new THREE.Group();
+  for (const px of [-12.6, 4.4]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.4, 0.45), cityAccentMat);
+    pillar.position.set(px, 2.7, -22);
+    gantry.add(pillar);
+  }
+  const crossBeam = new THREE.Mesh(new THREE.BoxGeometry(17.8, 1.15, 0.5), cityAccentMat);
+  crossBeam.position.set(-4.1, 5.2, -22);
+  gantry.add(crossBeam);
+  world.add(gantry);
+
+  // Marathon course cones along Oakland start block
+  const marathonConeGeo = new THREE.ConeGeometry(0.18, 0.56, 10);
+  const marathonConeMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.55 });
+  for (let i = 0; i < 8; i++) {
+    const cone = new THREE.Mesh(marathonConeGeo, marathonConeMat);
+    cone.position.set(3.85, 0.28, -10 - i * 16);
+    world.add(cone);
+  }
+
+  // Minimalist clay Oakland city buildings flanking Zone 1
+  const oaklandBuildings = [
+    { x: -22, z: -55, w: 12, h: 14, d: 22 },
+    { x: 14, z: -70, w: 13, h: 18, d: 26 },
+    { x: -24, z: -140, w: 14, h: 24, d: 28 },
+    { x: 15, z: -165, w: 11, h: 12, d: 20 },
+    { x: -21, z: -245, w: 13, h: 20, d: 24 },
+    { x: 16, z: -280, w: 14, h: 28, d: 30 },
+    { x: -23, z: -365, w: 12, h: 16, d: 22 },
+    { x: 14, z: -405, w: 13, h: 15, d: 24 },
+  ];
+  for (const b of oaklandBuildings) {
+    const bMesh = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), cityBuildingMat);
+    bMesh.position.set(b.x, b.h / 2, b.z);
+    bMesh.castShadow = true;
+    bMesh.receiveShadow = true;
+    world.add(bMesh);
+  }
+  addLocalCrosswalk(-185);
+  addLocalCrosswalk(-440);
+
+  // =========================================================================
+  // ZONE 2: BRIDGE CROSSING (z = -520 to -1620)
+  // =========================================================================
+  const bridgeLen = 1100;
   for (const xSide of [-12.6, 4.4]) {
-    const barrier = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.85, totalLen), barrierMat);
-    barrier.position.set(xSide, 0.42, -totalLen / 2 + 140);
+    const barrier = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.92, bridgeLen), towerClayMat);
+    barrier.position.set(xSide, 0.46, -520 - bridgeLen / 2);
     barrier.receiveShadow = true;
     world.add(barrier);
   }
 
-  // 4. Sculptural minimalist Bay Bridge Towers (East Span SAS Single Tower + West Span Twin Suspension Towers)
+  // Sculptural Bridge Towers (East SAS spire + West twin portal towers)
   const towerPositions = [
-    { z: -720, singleEastTower: true },
-    { z: -1360, singleEastTower: false },
-    { z: -1880, singleEastTower: false },
+    { z: -740, singleEastTower: true },
+    { z: -1140, singleEastTower: false },
+    { z: -1480, singleEastTower: false },
   ];
-
   for (const tp of towerPositions) {
     const tower = new THREE.Group();
     if (tp.singleEastTower) {
-      // Iconic Bay Bridge East Span Self-Anchored Suspension single sleek white clay tower
-      const spire = new THREE.Mesh(new THREE.BoxGeometry(2.4, 52, 2.6), towerClayMat);
+      const spire = new THREE.Mesh(new THREE.BoxGeometry(2.6, 52, 2.8), towerClayMat);
       spire.position.set(-14.2, 26, 0);
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.2, 3.2), towerClayMat);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.2, 3.4), cityAccentMat);
       cap.position.set(-14.2, 52.5, 0);
       tower.add(spire, cap);
     } else {
-      // Iconic Bay Bridge West Span steel portal towers rendered in clean architectural clay
       for (const lx of [-13.4, 5.2]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(1.9, 44, 2.2), towerClayMat);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(2.0, 44, 2.2), towerClayMat);
         leg.position.set(lx, 22, 0);
         tower.add(leg);
       }
       for (const cy of [15, 29, 41]) {
-        const cross = new THREE.Mesh(new THREE.BoxGeometry(20.2, 1.8, 1.6), towerClayMat);
+        const cross = new THREE.Mesh(new THREE.BoxGeometry(20.4, 1.8, 1.6), towerClayMat);
         cross.position.set(-4.1, cy, 0);
         tower.add(cross);
       }
@@ -282,30 +359,60 @@ export function buildSanFranciscoWorld(textures: ProceduralTexturePack): THREE.G
     world.add(tower);
   }
 
-  // Subtle catenary suspension cables connecting West Span towers
-  const cableStartZ = -1140;
-  const cableEndZ = -2120;
+  // Catenary suspension cables over the bridge span only
+  const cableStartZ = -960;
+  const cableEndZ = -1610;
   for (const xCable of [-13.4, 5.2]) {
     const pts: THREE.Vector3[] = [];
     for (let i = 0; i <= 24; i++) {
       const t = i / 24;
       const z = THREE.MathUtils.lerp(cableStartZ, cableEndZ, t);
       const sag = Math.abs(Math.sin(t * Math.PI * 2));
-      const y = 12 + (1 - sag) * 29;
+      const y = 12 + (1 - sag) * 28;
       pts.push(new THREE.Vector3(xCable, y, z));
     }
     const curve = new THREE.CatmullRomCurve3(pts);
-    const cableMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, 0.22, 6, false), cableClayMat);
+    const cableMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, 0.24, 6, false), cableClayMat);
     world.add(cableMesh);
   }
 
-  // 5. Minimalist distance highway marker posts along right barrier (echoing blockchain mile markers)
-  const postGeo = new THREE.BoxGeometry(0.14, 1.35, 0.14);
+  // =========================================================================
+  // ZONE 3: LOCAL SAN FRANCISCO EMBARCADERO & FISHERMAN'S WHARF (z = -1620 to -2350)
+  // =========================================================================
+  for (const xSide of [-13.6, 5.4]) {
+    const sfSidewalk = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.16, 740), curbMat);
+    sfSidewalk.position.set(xSide, 0.08, -1990);
+    sfSidewalk.receiveShadow = true;
+    world.add(sfSidewalk);
+  }
+
+  const sfBuildings = [
+    { x: -22, z: -1690, w: 13, h: 16, d: 24 },
+    { x: 15, z: -1720, w: 12, h: 10, d: 34 }, // Ferry terminal / waterfront pier massing
+    { x: -23, z: -1830, w: 14, h: 22, d: 26 },
+    { x: 15, z: -1870, w: 11, h: 9, d: 30 },
+    { x: -21, z: -1980, w: 13, h: 18, d: 24 },
+    { x: 15, z: -2030, w: 12, h: 11, d: 32 },
+    { x: -22, z: -2140, w: 14, h: 15, d: 26 },
+    { x: 14, z: -2185, w: 12, h: 12, d: 24 }, // Fisherman's Wharf pierfront
+  ];
+  for (const b of sfBuildings) {
+    const bMesh = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), cityBuildingMat);
+    bMesh.position.set(b.x, b.h / 2, b.z);
+    bMesh.castShadow = true;
+    bMesh.receiveShadow = true;
+    world.add(bMesh);
+  }
+  addLocalCrosswalk(-1760);
+  addLocalCrosswalk(-2040);
+
+  // Minimalist distance marker posts along right edge (instanced)
+  const postGeo = new THREE.BoxGeometry(0.14, 1.2, 0.14);
   const postCount = 24;
   const postInst = new THREE.InstancedMesh(postGeo, cableClayMat, postCount);
   const dummy = new THREE.Object3D();
   for (let i = 0; i < postCount; i++) {
-    dummy.position.set(4.95, 0.68, -i * 100);
+    dummy.position.set(5.1, 0.6, -i * 100);
     dummy.updateMatrix();
     postInst.setMatrixAt(i, dummy.matrix);
   }

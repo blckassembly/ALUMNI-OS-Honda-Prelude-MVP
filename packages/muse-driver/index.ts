@@ -9,6 +9,41 @@ export type MuseAdapterMode =
   | 'muse-ember-hydrogen'
   | 'local-deterministic';
 
+export interface RedundantComputeNodeStatus {
+  id: 'NODE_A_MUSE_PRIMARY' | 'NODE_B_GEMINI_STANDBY' | 'NODE_C_EDGE_DETERMINISTIC';
+  label: string;
+  role: 'PRIMARY' | 'HOT_STANDBY' | 'EDGE_LOCK';
+  status: 'ONLINE' | 'DEGRADED' | 'CIRCUIT_OPEN' | 'UNCONFIGURED' | 'STANDBY';
+  lastLatencyMs: number | null;
+  successCount: number;
+  errorCount: number;
+  consecutiveFailures: number;
+  circuitOpenUntilMs: number;
+  lastError: string | null;
+}
+
+export interface MuseStressTestResult {
+  ok: boolean;
+  adapterRequested: string;
+  allowFailover: boolean;
+  totalRequests: number;
+  concurrency: number;
+  succeeded: number;
+  failed: number;
+  failoverCount: number;
+  latencyStatsMs: {
+    min: number;
+    p50: number;
+    p95: number;
+    max: number;
+  };
+  detectedProblems: string[];
+  redundantArchitecture?: {
+    totalFailovers: number;
+    nodes: RedundantComputeNodeStatus[];
+  };
+}
+
 export interface MuseGatewayStatus {
   ok: boolean;
   service: string;
@@ -17,6 +52,7 @@ export interface MuseGatewayStatus {
   externalMuseHost: string | null;
   externalMuseModel: string;
   externalMuseConfigError: string | null;
+  externalMuseConfigWarning?: string | null;
   geminiConfigured: boolean;
   serverSpendUsd: number;
   budgetCeilingUsd: number;
@@ -32,11 +68,16 @@ export interface MuseGatewayStatus {
     timestampIso: string;
     error?: string;
   } | null;
+  redundantArchitecture?: {
+    totalFailovers: number;
+    nodes: RedundantComputeNodeStatus[];
+  };
 }
 
 export interface MuseProbeResult {
   ok: boolean;
   provider?: string;
+  activeTier?: string;
   decision?: MuseDecision;
   latencyMs: number;
   promptTokens?: number;
@@ -85,6 +126,9 @@ export interface StructuredSceneSnapshot {
 export interface MuseCallOutcome {
   decision: MuseDecision;
   provider?: 'muse-external-api' | 'gemini-muse-gateway' | 'local-deterministic';
+  activeTier?: string;
+  failoverTriggered?: boolean;
+  primaryError?: string | null;
   latencyMs: number;
   promptTokens: number;
   outputTokens: number;
@@ -99,19 +143,23 @@ export function buildCompactSceneSnapshot(params: {
   vehicle: VehicleTelemetryState;
   perception: PerceptionFrame;
   triggerReason: string;
+  zoneSpeedLimitMph?: number;
+  zoneLabel?: string;
 }): StructuredSceneSnapshot {
-  const { scenarioId, roadRecord, vehicle, perception, triggerReason } = params;
+  const { scenarioId, roadRecord, vehicle, perception, triggerReason, zoneSpeedLimitMph, zoneLabel } = params;
   const remaining = Math.max(0, roadRecord.totalLengthMeters - vehicle.distanceTraveledMeters);
   const nextWp =
     roadRecord.waypoints.find((w) => w.zMeters > vehicle.distanceTraveledMeters + 15) ??
     roadRecord.waypoints[roadRecord.waypoints.length - 1];
 
+  const effectiveLimit = zoneSpeedLimitMph ?? roadRecord.speedLimitMph;
+
   return {
     scenarioId,
-    corridorName: roadRecord.corridorName,
+    corridorName: zoneLabel ? `${roadRecord.corridorName} (${zoneLabel})` : roadRecord.corridorName,
     roadMemoryVerified: roadRecord.verified,
     roadMemoryHashShort: roadRecord.contentHash.slice(0, 18),
-    speedLimitMph: roadRecord.speedLimitMph,
+    speedLimitMph: effectiveLimit,
     ego: {
       speedMph: Number(vehicle.speedMph.toFixed(1)),
       laneIndex: vehicle.laneIndex,
@@ -158,7 +206,7 @@ export function computeDeterministicDecision(
   const limit = snapshot.speedLimitMph;
   const { perception, ego, routeGoal } = snapshot;
 
-  if (ego.remainingRouteMeters <= 25) {
+  if (ego.remainingRouteMeters <= 28) {
     return {
       maneuver: 'REQUEST_STOP',
       targetSpeedMph: 0,
@@ -190,11 +238,11 @@ export function computeDeterministicDecision(
   if (
     (perception.trafficSignal === 'RED' || perception.trafficSignal === 'YELLOW') &&
     perception.distanceToSignalMeters !== null &&
-    perception.distanceToSignalMeters < 48
+    perception.distanceToSignalMeters < 45
   ) {
     return {
       maneuver: perception.trafficSignal === 'RED' ? 'REQUEST_STOP' : 'REDUCE_SPEED',
-      targetSpeedMph: perception.trafficSignal === 'RED' ? 0 : Math.min(12, limit * 0.5),
+      targetSpeedMph: perception.trafficSignal === 'RED' ? 0 : Math.min(12, Math.round(limit * 0.5)),
       confidence: 0.96,
       rationale: `${reasonPrefix}: ${perception.trafficSignal} signal at ${perception.distanceToSignalMeters}m.`,
       timestampMs: nowMs,
@@ -205,18 +253,18 @@ export function computeDeterministicDecision(
 
   // Front lane hazard or slow vehicle
   const frontSameLane = perception.nearestObjects.find(
-    (o) => Math.abs(o.laneOffset) < 0.65 && o.distanceMeters > 0 && o.distanceMeters < 65
+    (o) => Math.abs(o.laneOffset) < 0.65 && o.distanceMeters > 0 && o.distanceMeters < 58
   );
 
   if (frontSameLane) {
     const isHazard = frontSameLane.type === 'HAZARD' || frontSameLane.type === 'TRUCK';
-    if (isHazard || frontSameLane.distanceMeters < 38) {
+    if (isHazard || frontSameLane.distanceMeters < 32) {
       if (ego.laneIndex > 0 && perception.leftLaneClear) {
         return {
           maneuver: 'CHANGE_LANE_LEFT',
-          targetSpeedMph: Math.max(18, Math.round(limit * 0.78)),
+          targetSpeedMph: Math.max(18, Math.round(limit * 0.8)),
           confidence: 0.93,
-          rationale: `${reasonPrefix}: Moving left around ${frontSameLane.label} (${frontSameLane.distanceMeters}m).`,
+          rationale: `${reasonPrefix}: Signaling left before merging around ${frontSameLane.label} (${frontSameLane.distanceMeters}m).`,
           timestampMs: nowMs,
           source: 'deterministic-fallback',
           modelUsed: 'alumni-deterministic-v0.4',
@@ -225,9 +273,9 @@ export function computeDeterministicDecision(
       if (ego.laneIndex < ego.laneCount - 1 && perception.rightLaneClear) {
         return {
           maneuver: 'CHANGE_LANE_RIGHT',
-          targetSpeedMph: Math.max(18, Math.round(limit * 0.78)),
+          targetSpeedMph: Math.max(18, Math.round(limit * 0.8)),
           confidence: 0.92,
-          rationale: `${reasonPrefix}: Moving right around ${frontSameLane.label} (${frontSameLane.distanceMeters}m).`,
+          rationale: `${reasonPrefix}: Signaling right before merging around ${frontSameLane.label} (${frontSameLane.distanceMeters}m).`,
           timestampMs: nowMs,
           source: 'deterministic-fallback',
           modelUsed: 'alumni-deterministic-v0.4',
@@ -235,7 +283,7 @@ export function computeDeterministicDecision(
       }
       return {
         maneuver: frontSameLane.distanceMeters < 18 ? 'REQUEST_STOP' : 'REDUCE_SPEED',
-        targetSpeedMph: frontSameLane.distanceMeters < 18 ? 0 : Math.max(10, Math.round(limit * 0.45)),
+        targetSpeedMph: frontSameLane.distanceMeters < 18 ? 0 : Math.max(10, Math.round(limit * 0.5)),
         confidence: 0.94,
         rationale: `${reasonPrefix}: Adjacent lanes occupied; slowing behind ${frontSameLane.label}.`,
         timestampMs: nowMs,
@@ -245,13 +293,13 @@ export function computeDeterministicDecision(
     }
   }
 
-  // Intersection turn cue when green and clear
-  if (routeGoal.expectedManeuver === 'TURN_WHEN_PERMITTED' && routeGoal.distanceToWaypointMeters < 55) {
+  // Gentle right lane return after clearing work zone (only when clear)
+  if (ego.laneIndex === 0 && perception.rightLaneClear && perception.hazards.length === 0 && ego.distanceTraveledMeters > 920) {
     return {
-      maneuver: 'TURN_WHEN_PERMITTED',
-      targetSpeedMph: Math.min(18, Math.round(limit * 0.72)),
+      maneuver: 'CHANGE_LANE_RIGHT',
+      targetSpeedMph: Math.max(18, Math.round(limit * 0.86)),
       confidence: 0.91,
-      rationale: `${reasonPrefix}: Clear intersection approach at ${routeGoal.nextWaypoint}.`,
+      rationale: `${reasonPrefix}: Signaling right to return to cruise lane.`,
       timestampMs: nowMs,
       source: 'deterministic-fallback',
       modelUsed: 'alumni-deterministic-v0.4',
@@ -260,9 +308,9 @@ export function computeDeterministicDecision(
 
   return {
     maneuver: 'CONTINUE_IN_LANE',
-    targetSpeedMph: Math.max(15, Math.round(limit * 0.92)),
+    targetSpeedMph: Math.max(16, Math.round(limit * 0.88)),
     confidence: 0.95,
-    rationale: `${reasonPrefix}: Corridor clear, holding lane toward ${routeGoal.nextWaypoint}.`,
+    rationale: `${reasonPrefix}: Corridor clear, cruising at ${Math.round(limit * 0.88)} MPH toward ${routeGoal.nextWaypoint}.`,
     timestampMs: nowMs,
     source: 'deterministic-fallback',
     modelUsed: 'alumni-deterministic-v0.4',
@@ -388,11 +436,17 @@ export class MuseDriverClient {
       return {
         decision: data.decision,
         provider: data.provider ?? 'gemini-muse-gateway',
+        activeTier: data.activeTier,
+        failoverTriggered: Boolean(data.failoverTriggered),
+        primaryError: data.primaryError ?? null,
         latencyMs: data.usage?.latencyMs ?? Math.round(performance.now() - t0),
         promptTokens: data.usage?.promptTokens ?? 0,
         outputTokens: data.usage?.outputTokens ?? 0,
         estimatedCostUsd: data.usage?.estimatedCostUsd ?? 0,
         connected: true,
+        errorNote: data.failoverTriggered && data.primaryError
+          ? `Redundant failover (${data.activeTier}): ${data.primaryError}`
+          : undefined,
       };
     } catch (err) {
       const latencyMs = Math.round(performance.now() - t0);
@@ -406,6 +460,42 @@ export class MuseDriverClient {
         estimatedCostUsd: 0,
         connected: false,
         errorNote: msg,
+      };
+    }
+  }
+
+  public async runStressTest(params?: {
+    totalRequests?: number;
+    concurrency?: number;
+    allowFailover?: boolean;
+    adapterMode?: MuseAdapterMode;
+  }): Promise<MuseStressTestResult> {
+    try {
+      const res = await fetch('/api/muse/stress-test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          totalRequests: params?.totalRequests ?? 6,
+          concurrency: params?.concurrency ?? 3,
+          allowFailover: params?.allowFailover ?? true,
+          modelAdapter: params?.adapterMode ?? 'muse-ember-api',
+        }),
+      });
+      return (await res.json()) as MuseStressTestResult;
+    } catch (err) {
+      return {
+        ok: false,
+        adapterRequested: params?.adapterMode ?? 'muse-ember-api',
+        allowFailover: params?.allowFailover ?? true,
+        totalRequests: params?.totalRequests ?? 6,
+        concurrency: params?.concurrency ?? 3,
+        succeeded: 0,
+        failed: params?.totalRequests ?? 6,
+        failoverCount: 0,
+        latencyStatsMs: { min: 0, p50: 0, p95: 0, max: 0 },
+        detectedProblems: [
+          err instanceof Error ? err.message : 'Network error executing stress test',
+        ],
       };
     }
   }

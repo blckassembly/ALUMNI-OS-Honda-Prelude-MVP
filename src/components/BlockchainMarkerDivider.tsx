@@ -37,19 +37,19 @@ export const BlockchainMarkerDivider: React.FC<{ zeroDistraction?: boolean }> = 
       data-swipe-ignore="true"
       onMouseEnter={() => setInspectOpen(true)}
       onMouseLeave={() => setInspectOpen(false)}
-      className="relative z-20 w-10 shrink-0 h-full bg-white border-x border-neutral-200 flex flex-col items-center justify-center select-none"
+      className="relative z-20 w-11 shrink-0 h-full bg-white border-x border-neutral-300 flex flex-col items-center justify-center select-none"
       aria-label="Private Blockchain Map Mile-Marker Divider"
     >
       {/* Continuous central highway spine line */}
       <div
         aria-hidden="true"
-        className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[1.5px] bg-neutral-200"
+        className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[2px] bg-neutral-300"
       />
 
       {/* Traveled / verified segment below the ego reticle (solid navigation blue) */}
       <div
         aria-hidden="true"
-        className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[2px] bg-alumni-cyan transition-all duration-150"
+        className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[2.5px] bg-alumni-cyan transition-all duration-150"
         style={{ height: '50%' }}
       />
 
@@ -74,33 +74,33 @@ export const BlockchainMarkerDivider: React.FC<{ zeroDistraction?: boolean }> = 
               <div className="flex items-center justify-center w-full">
                 <span
                   className={`h-px flex-1 ${
-                    marker.verifiedByEgo ? 'bg-alumni-cyan/45' : 'bg-neutral-200'
+                    marker.verifiedByEgo ? 'bg-alumni-cyan/60' : 'bg-neutral-300'
                   }`}
                 />
                 <span
-                  className={`w-2 h-2 rounded-full border transition-colors ${
+                  className={`w-2.5 h-2.5 rounded-full border-2 transition-colors ${
                     isCurrent
                       ? 'bg-alumni-cyan border-alumni-cyan scale-125'
                       : marker.verifiedByEgo
                         ? 'bg-white border-alumni-cyan'
-                        : 'bg-white border-neutral-300'
+                        : 'bg-white border-neutral-400'
                   }`}
                 />
                 <span
                   className={`h-px flex-1 ${
-                    marker.verifiedByEgo ? 'bg-alumni-cyan/45' : 'bg-neutral-200'
+                    marker.verifiedByEgo ? 'bg-alumni-cyan/60' : 'bg-neutral-300'
                   }`}
                 />
               </div>
 
               {/* Compact mile marker numeral */}
               <span
-                className={`mt-0.5 px-1 rounded bg-white/95 font-mono-num text-[8px] leading-tight tracking-tight ${
+                className={`mt-0.5 px-1 rounded bg-white/95 font-mono-num text-[9px] leading-tight tracking-tight ${
                   isCurrent
                     ? 'text-alumni-cyan font-bold'
                     : marker.verifiedByEgo
-                      ? 'text-neutral-600'
-                      : 'text-neutral-400'
+                      ? 'text-neutral-800 font-semibold'
+                      : 'text-neutral-500'
                 }`}
               >
                 {marker.mileLabel.replace('MI ', '')}
@@ -114,7 +114,7 @@ export const BlockchainMarkerDivider: React.FC<{ zeroDistraction?: boolean }> = 
       <button
         type="button"
         onClick={() => setInspectOpen((v) => !v)}
-        className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-white border-2 border-alumni-cyan flex items-center justify-center shadow-sm cursor-pointer hover:scale-105 transition-transform"
+        className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 w-7 h-7 rounded-full bg-white border-2 border-alumni-cyan flex items-center justify-center shadow-md cursor-pointer hover:scale-105 transition-transform"
         title="Inspect active Private Blockchain Map marker"
         aria-label="Inspect active blockchain map marker"
       >
@@ -128,10 +128,10 @@ export const BlockchainMarkerDivider: React.FC<{ zeroDistraction?: boolean }> = 
       {/* Top & bottom subtle rail labels (hidden in zero-distraction drive mode except tiny marker) */}
       {!zeroDistraction && (
         <>
-          <div className="absolute top-2.5 left-1/2 -translate-x-1/2 px-1 py-0.5 bg-white font-mono-num text-[8px] font-semibold text-neutral-400 tracking-wider">
+          <div className="absolute top-2.5 left-1/2 -translate-x-1/2 px-1 py-0.5 bg-white font-mono-num text-[8px] font-bold text-neutral-600 tracking-wider">
             BLK
           </div>
-          <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 px-1 py-0.5 bg-white font-mono-num text-[8px] text-neutral-400">
+          <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 px-1 py-0.5 bg-white font-mono-num text-[8px] font-semibold text-neutral-600">
             {Math.round(progressPct)}%
           </div>
         </>

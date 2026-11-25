@@ -18,31 +18,31 @@ function createSemanticRoadTexture(maxAnisotropy: number): THREE.CanvasTexture {
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
-  // Clean off-white / light-gray semantic asphalt
-  ctx.fillStyle = '#f7f8fa';
+  // High-contrast crisp light-white semantic asphalt
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Very subtle light-gray lane surface shading so lanes read cleanly in clay rendering
-  ctx.fillStyle = '#f1f3f6';
+  // Crisp light-gray lane surface contrast shading
+  ctx.fillStyle = '#f3f5f8';
   ctx.fillRect(18, 0, 224, 512);
-  ctx.fillStyle = '#f9fafb';
+  ctx.fillStyle = '#fafbfc';
   ctx.fillRect(268, 0, 226, 512);
 
-  // Subtle solid outer shoulder lines (clean neutral gray)
-  ctx.fillStyle = '#d1d5db';
-  ctx.fillRect(14, 0, 5, 512);
-  ctx.fillRect(492, 0, 5, 512);
+  // Distinct slate-gray outer shoulder lines
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(14, 0, 6, 512);
+  ctx.fillRect(491, 0, 6, 512);
 
-  // Clean yellow left highway boundary / median line (matching semantic FSD visualization)
-  ctx.fillStyle = '#eab308';
-  ctx.fillRect(250, 0, 5, 512);
-  ctx.fillRect(260, 0, 5, 512);
+  // Clean yellow left highway boundary / median line
+  ctx.fillStyle = '#d97706';
+  ctx.fillRect(249, 0, 5, 512);
+  ctx.fillRect(259, 0, 5, 512);
 
-  // Crisp light-gray dashed lane dividers
-  ctx.fillStyle = '#bfc7d3';
-  for (let y = 18; y < 512; y += 92) {
-    ctx.fillRect(131, y, 5, 44);
-    ctx.fillRect(378, y, 5, 44);
+  // High-contrast slate-gray dashed lane dividers
+  ctx.fillStyle = '#64748b';
+  for (let y = 18; y < 512; y += 84) {
+    ctx.fillRect(131, y, 6, 42);
+    ctx.fillRect(378, y, 6, 42);
   }
 
   const tex = new THREE.CanvasTexture(canvas);

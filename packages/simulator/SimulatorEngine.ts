@@ -100,6 +100,8 @@ export class SimulatorEngine {
   private hemiLight: THREE.HemisphereLight;
   private trajectoryGroup: THREE.Group;
   private routeRibbon: THREE.Mesh;
+  private leftSignalStrip: THREE.Mesh;
+  private rightSignalStrip: THREE.Mesh;
 
   private scenarioDef: ScenarioDefinition = SAN_FRANCISCO_SCENARIO;
   private worldGroup: THREE.Group | null = null;
@@ -200,6 +202,31 @@ export class SimulatorEngine {
     const rightRail = new THREE.Mesh(railGeo, railMat);
     rightRail.position.set(1.68, 0.048, -28);
     this.trajectoryGroup.add(rightRail);
+
+    // 3D amber turn-signal projection strips on left/right of ego lane when changing lanes
+    const signalStripGeo = new THREE.PlaneGeometry(0.24, 18);
+    signalStripGeo.rotateX(-Math.PI / 2);
+    const leftSigMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    const rightSigMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    this.leftSignalStrip = new THREE.Mesh(signalStripGeo, leftSigMat);
+    this.leftSignalStrip.position.set(-1.95, 0.055, -10.5);
+    this.leftSignalStrip.visible = false;
+    this.trajectoryGroup.add(this.leftSignalStrip);
+
+    this.rightSignalStrip = new THREE.Mesh(signalStripGeo, rightSigMat);
+    this.rightSignalStrip.position.set(1.95, 0.055, -10.5);
+    this.rightSignalStrip.visible = false;
+    this.trajectoryGroup.add(this.rightSignalStrip);
 
     this.trajectoryGroup.position.set(1.85, 0, 0);
     this.scene.add(this.trajectoryGroup);
@@ -372,13 +399,16 @@ export class SimulatorEngine {
     this.sunLight.target.position.set(egoX, 0, egoZ - 16);
     this.sunLight.target.updateMatrixWorld();
 
-    // Update predicted blue trajectory ribbon + lane-boundary rails
+    // Update predicted blue trajectory ribbon + lane-boundary rails + amber turn-signal strips
     const targetLaneX = this.scenarioDef.laneCenters[ego.laneIndex] ?? egoX;
     this.trajectoryGroup.position.set(
-      THREE.MathUtils.lerp(this.trajectoryGroup.position.x, targetLaneX, 0.14),
+      THREE.MathUtils.lerp(this.trajectoryGroup.position.x, targetLaneX, 0.09),
       0,
       egoZ
     );
+    const blinkOn = Math.floor(this.elapsedSec * 2.8) % 2 === 0;
+    this.leftSignalStrip.visible = ego.turnSignal === 'LEFT' && blinkOn;
+    this.rightSignalStrip.visible = ego.turnSignal === 'RIGHT' && blinkOn;
     this.trajectoryGroup.visible =
       this.viewMode.kind === 'ROUTE_OVERVIEW' ||
       this.viewMode.kind === 'SURROUNDINGS' ||
