@@ -8,6 +8,7 @@ import {
 } from '../../packages/cameras';
 import {
   RoadMemoryClient,
+  type BlockchainMapMarker,
   type RoadMemoryRecord,
   type RoadObservationEntry,
   type ScenarioId,
@@ -35,6 +36,8 @@ import {
   computeDeterministicDecision,
   MuseDriverClient,
   type MuseAdapterMode,
+  type MuseGatewayStatus,
+  type MuseProbeResult,
 } from '../../packages/muse-driver';
 import { SimulatorEngine, type ViewportCameraMode } from '../../packages/simulator/SimulatorEngine';
 import type { ScenarioDefinition } from '../../scenarios/san-francisco';
@@ -98,14 +101,22 @@ export interface SimulationContextValue {
   setAdapterMode: (mode: MuseAdapterMode) => void;
   museConnected: boolean;
   museCalling: boolean;
+  museProbing: boolean;
+  museGatewayStatus: MuseGatewayStatus | null;
+  lastMuseProbe: MuseProbeResult | null;
+  lastMuseError: string | null;
   lastDecisionLatencyMs: number;
   lastDecision: MuseDecision;
   lastSafetyValidation: SafetyValidationResult;
   requestManualMuseDecision: (reason?: string) => Promise<void>;
+  refreshMuseStatus: () => Promise<void>;
+  probeMuseApi: (overrideAdapter?: MuseAdapterMode) => Promise<MuseProbeResult>;
 
-  // Road Memory
+  // Road Memory & Private Blockchain Map
   roadMemoryRecord: RoadMemoryRecord;
   roadLedger: RoadObservationEntry[];
+  blockchainMarkers: BlockchainMapMarker[];
+  activeBlockchainMarker: BlockchainMapMarker | null;
   verifyRoadMemoryNow: () => void;
 
   // Connectivity, Telemetry, Privacy & Budget
@@ -192,10 +203,14 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [autonomyState, setAutonomyState] = useState<AutonomyState>('DISENGAGED');
   const [cameras, setCameras] = useState<VirtualCameraSpec[]>(() => cloneCameraSpecs());
   const [selectedCameraId, setSelectedCameraId] = useState<CameraId | 'SURROUNDINGS'>('CAM_01_FRONT_LONG');
-  const [adapterMode, setAdapterMode] = useState<MuseAdapterMode>('muse-ember-lite');
+  const [adapterMode, setAdapterMode] = useState<MuseAdapterMode>('muse-ember-api');
   const [offlineMode, setOfflineMode] = useState<boolean>(false);
-  const [museConnected, setMuseConnected] = useState<boolean>(true);
+  const [museConnected, setMuseConnected] = useState<boolean>(false);
   const [museCalling, setMuseCalling] = useState<boolean>(false);
+  const [museProbing, setMuseProbing] = useState<boolean>(false);
+  const [museGatewayStatus, setMuseGatewayStatus] = useState<MuseGatewayStatus | null>(null);
+  const [lastMuseProbe, setLastMuseProbe] = useState<MuseProbeResult | null>(null);
+  const [lastMuseError, setLastMuseError] = useState<string | null>(null);
   const [lastDecisionLatencyMs, setLastDecisionLatencyMs] = useState<number>(0);
   const [conflictActive, setConflictActive] = useState<boolean>(false);
 
@@ -211,6 +226,9 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   );
   const [roadLedger, setRoadLedger] = useState<RoadObservationEntry[]>(() =>
     roadMemoryRef.current.getLedger()
+  );
+  const [blockchainMarkers, setBlockchainMarkers] = useState<BlockchainMapMarker[]>(() =>
+    roadMemoryRef.current.getBlockchainMarkers()
   );
 
   const [budget, setBudget] = useState<BudgetSnapshot>(() => telemetryRef.current.getBudgetSnapshot());
@@ -261,6 +279,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setEvents(telemetryRef.current.getEvents());
     setAccessLogs(telemetryRef.current.getAccessLogs());
     setRoadLedger(roadMemoryRef.current.getLedger());
+    setBlockchainMarkers(roadMemoryRef.current.getBlockchainMarkers());
   }, []);
 
   // Lazy-initialize SimulatorEngine once on client
@@ -273,19 +292,78 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     return engineRef.current;
   }, []);
 
-  // Probe server health once on mount
-  useEffect(() => {
-    fetch('/api/health')
-      .then((r) => r.json())
-      .then((d) => {
-        if (typeof d?.geminiConfigured === 'boolean') {
-          setMuseConnected(d.geminiConfigured);
-        }
-      })
-      .catch(() => {
-        setMuseConnected(false);
-      });
+  const refreshMuseStatus = useCallback(async () => {
+    const status = await museClientRef.current.fetchGatewayStatus();
+    setMuseGatewayStatus(status);
+    if (!status || (adapterModeRef.current === 'muse-ember-api' && !status.externalMuseConfigured)) {
+      setMuseConnected(false);
+    }
   }, []);
+
+  // Fetch server Muse API configuration status on mount; museConnected stays false until the first real decision succeeds
+  useEffect(() => {
+    let mounted = true;
+    museClientRef.current.fetchGatewayStatus().then((status) => {
+      if (!mounted) return;
+      setMuseGatewayStatus(status);
+      if (!status || !status.externalMuseConfigured) {
+        setMuseConnected(false);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const probeMuseApi = useCallback(
+    async (overrideAdapter?: MuseAdapterMode): Promise<MuseProbeResult> => {
+      const targetAdapter = overrideAdapter ?? adapterModeRef.current;
+      setMuseProbing(true);
+      const result = await museClientRef.current.probeGateway(targetAdapter);
+      setLastMuseProbe(result);
+      setLastDecisionLatencyMs(result.latencyMs);
+      setLastMuseError(result.ok ? null : (result.error ?? 'Muse API probe failed.'));
+      setMuseConnected(Boolean(result.ok && result.decision?.source === 'muse-ember-remote'));
+
+      if (result.ok && result.decision) {
+        telemetryRef.current.recordModelCall({
+          scenarioId: scenarioIdRef.current,
+          triggerReason: 'Muse API calibration probe (/api/muse/test)',
+          model: result.decision.modelUsed,
+          source: result.decision.source,
+          maneuver: result.decision.maneuver,
+          targetSpeedMph: result.decision.targetSpeedMph,
+          confidence: result.decision.confidence,
+          rationale: result.decision.rationale,
+          safetyStatus: 'NOMINAL',
+          overridden: false,
+          latencyMs: result.latencyMs,
+          promptTokens: result.promptTokens ?? 0,
+          outputTokens: result.outputTokens ?? 0,
+          estimatedCostUsd: result.estimatedCostUsd ?? 0,
+        });
+      }
+
+      telemetryRef.current.recordEvent({
+        scenarioId: scenarioIdRef.current,
+        category: 'MUSE',
+        title: result.ok
+          ? `Muse API Probe OK (${result.provider ?? targetAdapter})`
+          : `Muse API Probe Failed (${targetAdapter})`,
+        detail: result.ok
+          ? `${result.decision?.maneuver ?? 'LOCAL'} · ${result.latencyMs}ms round-trip.`
+          : (result.error ?? 'Check server environment configuration.'),
+        severity: result.ok ? 'INFO' : 'WARN',
+      });
+
+      const refreshed = await museClientRef.current.fetchGatewayStatus();
+      setMuseGatewayStatus(refreshed);
+      setMuseProbing(false);
+      syncTelemetryState();
+      return result;
+    },
+    [syncTelemetryState]
+  );
 
   const executeMuseDecisionPoint = useCallback(
     async (triggerReason: string, forceRemoteAttempt = true) => {
@@ -343,7 +421,10 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       setLastDecision(validation.approvedDecision);
       setLastSafetyValidation(validation);
       setLastDecisionLatencyMs(outcome.latencyMs);
-      setMuseConnected(outcome.connected && !effectiveOffline);
+      setLastMuseError(outcome.errorNote ?? null);
+      setMuseConnected(
+        Boolean(outcome.connected && outcome.decision.source === 'muse-ember-remote' && !effectiveOffline)
+      );
 
       if (validation.supervisorState === 'SAFE_STOP_ENGAGED') {
         setAutonomyState('SAFETY_OVERRIDE');
@@ -452,6 +533,26 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       });
 
       latestPerceptionRef.current = perc;
+
+      // Sync vehicle distance against private ALUMNI blockchain map markers
+      if (isRunning) {
+        const chainSync = roadMemoryRef.current.syncEgoPositionWithChain(
+          adapter.state.distanceTraveledMeters,
+          lastDecisionRef.current.maneuver,
+          adapter.state.speedMph
+        );
+        if (chainSync.newlyVerified) {
+          setBlockchainMarkers(chainSync.markers);
+          setRoadLedger(roadMemoryRef.current.getLedger());
+          telemetryRef.current.recordEvent({
+            scenarioId: def.id,
+            category: 'ROAD_MEMORY',
+            title: `Blockchain Marker Verified · #${chainSync.newlyVerified.blockHeight} (${chainSync.newlyVerified.mileLabel})`,
+            detail: `${chainSync.newlyVerified.locationLabel} · Prior car: ${chainSync.newlyVerified.priorCarAction}. GPS-free digital lock active.`,
+            severity: 'INFO',
+          });
+        }
+      }
 
       // Auto-trigger scripted road-conflict event at scenario milestone
       if (
@@ -573,16 +674,19 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, [executeMuseDecisionPoint, getEngine, syncTelemetryState]);
 
   const selectScenario = useCallback(
-    (id: ScenarioId) => {
+    (_id: ScenarioId = 'san-francisco') => {
+      const id: ScenarioId = 'san-francisco';
       const engine = getEngine();
       const def = engine.loadScenario(id);
       vehicleAdapterRef.current.configureLanes(def.laneCenters, def.startLaneIndex);
       vehicleAdapterRef.current.reset(def.startLaneIndex);
       autoConflictFiredRef.current = false;
 
+      const freshMarkers = roadMemoryRef.current.resetEgoMarkerVerifications();
       const { record } = roadMemoryRef.current.verifyRecord(id);
       setScenarioId(id);
       setRoadMemoryRecord(record);
+      setBlockchainMarkers(freshMarkers);
       setSimStatus('READY');
       setAutonomyState('DISENGAGED');
       setConflictActive(false);
@@ -592,7 +696,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         scenarioId: id,
         category: 'SCENARIO',
         title: `Loaded ${def.name}`,
-        detail: `Road-memory ${record.recordId} verified (${record.contentHash.slice(0, 16)}…).`,
+        detail: `Private blockchain map ${record.recordId} verified (${record.contentHash.slice(0, 16)}…).`,
         severity: 'INFO',
       });
       syncTelemetryState();
@@ -609,6 +713,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       vehicleAdapterRef.current.reset(def.startLaneIndex);
       autoConflictFiredRef.current = false;
       setConflictActive(false);
+      setBlockchainMarkers(roadMemoryRef.current.resetEgoMarkerVerifications());
     }
     setSimStatus('RUNNING');
     if (autonomyStateRef.current === 'DISENGAGED') {
@@ -689,6 +794,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     vehicleAdapterRef.current.configureLanes(def.laneCenters, def.startLaneIndex);
     vehicleAdapterRef.current.reset(def.startLaneIndex);
     autoConflictFiredRef.current = false;
+    setBlockchainMarkers(roadMemoryRef.current.resetEgoMarkerVerifications());
     setSimStatus('READY');
     setAutonomyState('DISENGAGED');
     setConflictActive(false);
@@ -889,6 +995,8 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   }, [syncTelemetryState]);
 
   const scenarioDef = getEngine().getScenarioDefinition();
+  const activeBlockchainMarker =
+    [...blockchainMarkers].reverse().find((m) => m.verifiedByEgo) ?? blockchainMarkers[0] ?? null;
 
   return (
     <SimulationContext.Provider
@@ -922,13 +1030,21 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         setAdapterMode,
         museConnected,
         museCalling,
+        museProbing,
+        museGatewayStatus,
+        lastMuseProbe,
+        lastMuseError,
         lastDecisionLatencyMs,
         lastDecision,
         lastSafetyValidation,
         requestManualMuseDecision: (reason = 'Operator requested Muse evaluation') =>
           executeMuseDecisionPoint(reason, true),
+        refreshMuseStatus,
+        probeMuseApi,
         roadMemoryRecord,
         roadLedger,
+        blockchainMarkers,
+        activeBlockchainMarker,
         verifyRoadMemoryNow,
         offlineMode,
         setOfflineMode: handleSetOfflineMode,

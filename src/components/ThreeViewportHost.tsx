@@ -37,7 +37,7 @@ export const ThreeViewportHost: React.FC<ThreeViewportHostProps> = ({ mode, clas
   return (
     <div
       ref={containerRef}
-      className={`relative w-full h-full overflow-hidden bg-[#040d12] ${className}`}
+      className={`relative w-full h-full overflow-hidden bg-alumni-rail ${className}`}
     />
   );
 };

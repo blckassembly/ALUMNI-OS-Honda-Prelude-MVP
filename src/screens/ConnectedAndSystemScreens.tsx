@@ -13,39 +13,15 @@ import {
 } from 'lucide-react';
 import { useSimulation } from '../context/SimulationContext';
 import type { MuseAdapterMode } from '../../packages/muse-driver';
-
-function PanelHeader({ title, right }: { title: string; right?: React.ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-2 pb-2 mb-3 border-b border-[#00F0FF]/20 shrink-0">
-      <div>
-        <h2 className="font-display text-xs font-bold tracking-[0.14em] text-[#00F0FF] uppercase">
-          {title}
-        </h2>
-        <div className="w-8 h-[2px] bg-[#00F0FF] mt-1" />
-      </div>
-      {right}
-    </div>
-  );
-}
-
-function MetricRow({ label, value, tone }: { label: string; value: string; tone?: 'cyan' | 'green' | 'amber' | 'red' }) {
-  const cls =
-    tone === 'cyan'
-      ? 'text-[#00F0FF]'
-      : tone === 'green'
-        ? 'text-[#34D399]'
-        : tone === 'amber'
-          ? 'text-[#F59E0B]'
-          : tone === 'red'
-            ? 'text-[#F87171]'
-            : 'text-[#D6F9FD]';
-  return (
-    <div className="flex items-center justify-between gap-3 py-2 border-b border-[#00F0FF]/12 text-xs">
-      <span className="text-[#5CB1BD]">{label}</span>
-      <span className={`font-mono-num font-semibold text-right ${cls}`}>{value}</span>
-    </div>
-  );
-}
+import {
+  ActionButton,
+  MetricRow,
+  Panel,
+  PanelHeader,
+  ProgressBar,
+  StatusLabel,
+  SubCard,
+} from '../design-system';
 
 /* =========================================================================
    SCREEN 11 — CONNECTED VEHICLE
@@ -56,57 +32,54 @@ export const Screen11ConnectedVehicle: React.FC = () => {
 
   return (
     <div className="grid grid-cols-12 gap-4 h-full">
-      <section className="col-span-12 lg:col-span-7 alumni-panel p-4 flex flex-col justify-between">
+      <Panel padding="lg" className="col-span-12 lg:col-span-7 flex flex-col justify-between">
         <div>
           <PanelHeader
             title="SIMULATED VEHICLE-TO-ALUMNI LINK"
             right={
-              <span className="font-mono-num text-[11px] text-[#34D399]">
+              <StatusLabel tone={offlineMode ? 'caution' : 'nominal'}>
                 {offlineMode ? 'LOCAL VIRTUAL BUS' : 'CONNECTED (SIMULATED)'}
-              </span>
+              </StatusLabel>
             }
           />
           <div className="grid grid-cols-3 gap-3 mb-4">
-            <div className="p-3 rounded-lg bg-[#06141C] border border-[#00F0FF]/25">
-              <div className="text-[10px] font-mono-num text-[#5CB1BD]">VEHICLE ADAPTER</div>
-              <div className="font-display text-sm font-bold text-[#00F0FF] mt-1">HONDA PRELUDE</div>
-              <div className="font-mono-num text-[10px] text-[#8DE6F0] mt-0.5">{vehicle.vehicleId}</div>
-            </div>
-            <div className="p-3 rounded-lg bg-[#06141C] border border-[#00F0FF]/25">
-              <div className="text-[10px] font-mono-num text-[#5CB1BD]">CAMERA BUS</div>
-              <div className="font-display text-sm font-bold text-[#34D399] mt-1">
+            <SubCard>
+              <div className="text-[10px] font-mono-num text-alumni-text-muted">VEHICLE ADAPTER</div>
+              <div className="font-display text-sm font-bold text-alumni-cyan mt-1">HONDA PRELUDE</div>
+              <div className="font-mono-num text-[10px] text-alumni-text mt-0.5">{vehicle.vehicleId}</div>
+            </SubCard>
+            <SubCard>
+              <div className="text-[10px] font-mono-num text-alumni-text-muted">CAMERA BUS</div>
+              <div className="font-display text-sm font-bold text-alumni-nominal mt-1">
                 {perception.healthyCameraCount} / {perception.totalCameraCount} ONLINE
               </div>
-              <div className="font-mono-num text-[10px] text-[#8DE6F0] mt-0.5">CAMERA-FIRST RIG</div>
-            </div>
-            <div className="p-3 rounded-lg bg-[#06141C] border border-[#00F0FF]/25">
-              <div className="text-[10px] font-mono-num text-[#5CB1BD]">SIMULATION LOOP</div>
-              <div className="font-display text-sm font-bold text-[#00F0FF] mt-1">{simStatus}</div>
-              <div className="font-mono-num text-[10px] text-[#8DE6F0] mt-0.5">{autonomyState}</div>
-            </div>
+              <div className="font-mono-num text-[10px] text-alumni-text mt-0.5">CAMERA-FIRST RIG</div>
+            </SubCard>
+            <SubCard>
+              <div className="text-[10px] font-mono-num text-alumni-text-muted">SIMULATION LOOP</div>
+              <div className="font-display text-sm font-bold text-alumni-cyan mt-1">{simStatus}</div>
+              <div className="font-mono-num text-[10px] text-alumni-text mt-0.5">{autonomyState}</div>
+            </SubCard>
           </div>
 
           <MetricRow label="Simulated OEM Interface" value={vehicle.adapterMode} tone="cyan" />
-          <MetricRow label="Physical ECU Hardware Link" value="ISOLATED — NOT CONNECTED (MVP)" tone="amber" />
+          <MetricRow label="Physical ECU Hardware Link" value="ISOLATED — NOT CONNECTED (MVP)" tone="caution" />
           <MetricRow label="Current Simulated Speed" value={`${vehicle.speedMph.toFixed(1)} MPH · GEAR ${vehicle.gear}`} />
           <MetricRow label="Virtual Energy Range" value={`${Math.round(vehicle.rangeMiles)} MI (${vehicle.batteryPct}%)`} />
-          <MetricRow label="Active Road-Memory Dataset" value={`${roadMemoryRecord.recordId} v${roadMemoryRecord.version}`} tone="green" />
+          <MetricRow label="Active Road-Memory Dataset" value={`${roadMemoryRecord.recordId} v${roadMemoryRecord.version}`} tone="nominal" />
         </div>
 
-        <div className="flex items-center justify-between pt-3 border-t border-[#00F0FF]/18">
-          <span className="text-xs text-[#69C0CC]">
+        <div className="flex items-center justify-between pt-3 border-t border-alumni-cyan/18">
+          <span className="text-xs text-alumni-text-muted">
             Vehicle telemetry persists seamlessly across all ALUMNI OS screens.
           </span>
-          <button
-            onClick={() => setActiveScreen(16)}
-            className="px-4 py-1.5 rounded-full bg-[#00F0FF] text-[#031015] font-display text-xs font-bold cursor-pointer"
-          >
+          <ActionButton variant="primary" size="sm" pill onClick={() => setActiveScreen(16)}>
             OPEN DRIVE READY › 16
-          </button>
+          </ActionButton>
         </div>
-      </section>
+      </Panel>
 
-      <aside className="col-span-12 lg:col-span-5 alumni-panel p-4 flex flex-col justify-between">
+      <Panel as="aside" padding="lg" className="col-span-12 lg:col-span-5 flex flex-col justify-between">
         <div>
           <PanelHeader title="VEHICLE-TO-ALUMNI ARCHITECTURE" />
           <div className="space-y-2.5 text-xs">
@@ -128,14 +101,14 @@ export const Screen11ConnectedVehicle: React.FC = () => {
                 desc: 'Translates accepted maneuvers into deterministic 60fps steering, throttle, and braking inside the simulator.',
               },
             ].map((item) => (
-              <div key={item.title} className="p-2.5 rounded-lg bg-[#06141C] border border-[#00F0FF]/20">
-                <div className="font-display font-bold text-[#00F0FF]">{item.title}</div>
-                <p className="text-[#8ADCE6] mt-0.5 leading-snug">{item.desc}</p>
-              </div>
+              <SubCard key={item.title} className="p-2.5">
+                <div className="font-display font-bold text-alumni-cyan">{item.title}</div>
+                <p className="text-alumni-text-secondary mt-0.5 leading-snug">{item.desc}</p>
+              </SubCard>
             ))}
           </div>
         </div>
-      </aside>
+      </Panel>
     </div>
   );
 };
@@ -148,92 +121,150 @@ export const Screen12Connectivity: React.FC = () => {
     offlineMode,
     setOfflineMode,
     museConnected,
+    museProbing,
+    museGatewayStatus,
+    lastMuseProbe,
+    lastMuseError,
     lastDecisionLatencyMs,
     roadMemoryRecord,
     budget,
-    requestManualMuseDecision,
+    probeMuseApi,
   } = useSimulation();
+
+  const providerLabel =
+    museGatewayStatus?.activeProvider === 'muse-external-api'
+      ? `EXTERNAL MUSE API (${museGatewayStatus.externalMuseHost ?? 'CONFIGURED'})`
+      : museGatewayStatus?.activeProvider === 'gemini-muse-gateway'
+        ? 'BUILT-IN MUSE EMBER GATEWAY'
+        : 'UNCONFIGURED — LOCAL FALLBACK';
 
   return (
     <div className="grid grid-cols-12 gap-4 h-full">
-      <section className="col-span-12 lg:col-span-7 alumni-panel p-4 flex flex-col justify-between">
+      <Panel padding="lg" className="col-span-12 lg:col-span-7 flex flex-col justify-between overflow-y-auto alumni-scroll">
         <div>
           <PanelHeader
-            title="NETWORK & OFFLINE SIMULATION BEHAVIOR"
+            title="NETWORK & MUSE API GATEWAY"
             right={
-              <span className={`font-mono-num text-xs font-bold ${offlineMode ? 'text-[#F59E0B]' : 'text-[#34D399]'}`}>
-                {offlineMode ? 'OFFLINE LOCAL MODE' : 'ONLINE GATEWAY ACTIVE'}
-              </span>
+              <StatusLabel tone={offlineMode ? 'caution' : museConnected ? 'nominal' : 'caution'}>
+                {offlineMode
+                  ? 'OFFLINE LOCAL MODE'
+                  : museConnected
+                    ? 'MUSE — CONNECTED'
+                    : 'DEMO DRIVER — Muse not connected yet'}
+              </StatusLabel>
             }
           />
 
-          <div className="p-4 rounded-xl bg-[#06151E] border border-[#00F0FF]/28 mb-4 flex items-center justify-between gap-4">
+          <SubCard className="p-4 mb-4 flex items-center justify-between gap-4 border-alumni-cyan/28">
             <div className="flex items-center gap-3">
               {offlineMode ? (
-                <WifiOff className="w-7 h-7 text-[#F59E0B] shrink-0" />
+                <WifiOff className="w-7 h-7 text-alumni-caution shrink-0" />
               ) : (
-                <Wifi className="w-7 h-7 text-[#00F0FF] shrink-0" />
+                <Wifi className="w-7 h-7 text-alumni-cyan shrink-0" />
               )}
               <div>
-                <div className="font-display text-sm font-bold text-[#E6FEFF]">
-                  {offlineMode ? 'Offline Deterministic Simulation Active' : 'Muse Ember Gateway Reachable'}
+                <div className="font-display text-sm font-bold text-alumni-text-strong">
+                  {offlineMode
+                    ? 'Offline Deterministic Simulation Active'
+                    : museConnected
+                      ? 'MUSE — CONNECTED (muse-ember-1.0)'
+                      : 'DEMO DRIVER — Waiting for first live Muse decision'}
                 </div>
-                <div className="text-xs text-[#79D0DC] mt-0.5">
+                <div className="text-xs text-alumni-text-secondary mt-0.5">
                   {offlineMode
                     ? 'Remote API calls disabled ($0.00 spend). Vehicle relies on cached known-road records and local fallback controller.'
-                    : 'Compact scene snapshots dispatched to server-side Muse gateway at selected decision points only.'}
+                    : 'Server endpoint /api/muse/decide reads MODEL_API_KEY strictly from environment secrets (never in client code) and calls https://api.meta.ai/v1 with model muse-ember-1.0.'}
                 </div>
               </div>
             </div>
-            <button
+            <ActionButton
+              variant={offlineMode ? 'primary' : 'caution'}
+              size="md"
               onClick={() => setOfflineMode(!offlineMode)}
-              className={`px-4 py-2 rounded-lg font-display text-xs font-bold tracking-wider shrink-0 cursor-pointer transition-colors ${
-                offlineMode
-                  ? 'bg-[#00F0FF] text-[#031015]'
-                  : 'bg-[#291709] border border-[#F59E0B] text-[#FCD34D]'
-              }`}
             >
               {offlineMode ? 'RECONNECT NETWORK' : 'SIMULATE OFFLINE'}
-            </button>
-          </div>
+            </ActionButton>
+          </SubCard>
 
-          <MetricRow label="Muse Ember Gateway Link" value={museConnected && !offlineMode ? 'CONNECTED' : 'DISCONNECTED / FALLBACK'} tone={museConnected && !offlineMode ? 'green' : 'amber'} />
+          <MetricRow
+            label="Active Muse API Provider"
+            value={providerLabel}
+            tone={museConnected && !offlineMode ? 'nominal' : 'caution'}
+          />
+          <MetricRow
+            label="Muse Ember 1.0 Endpoint"
+            value={
+              museGatewayStatus?.externalMuseConfigured
+                ? `${museGatewayStatus.externalMuseHost}/v1 (${museGatewayStatus.externalMuseModel})`
+                : `${museGatewayStatus?.externalMuseHost ?? 'api.meta.ai'}/v1 (${museGatewayStatus?.externalMuseModel ?? 'muse-ember-1.0'}) — set MODEL_API_KEY in Secrets`
+            }
+            tone={museGatewayStatus?.externalMuseConfigured ? 'cyan' : 'muted'}
+          />
           <MetricRow label="Last Decision Latency" value={`${lastDecisionLatencyMs} ms`} />
           <MetricRow label="Cached Known-Road Cache" value={`${roadMemoryRecord.recordId} (LOCAL CACHE READY)`} tone="cyan" />
-          <MetricRow label="Offline Continuity Policy" value="Deterministic Local Controller + Safety Supervisor" tone="green" />
           <MetricRow label="Remote Calls / Fallback Calls" value={`${budget.remoteCalls} remote · ${budget.fallbackCalls} local`} />
+
+          {lastMuseProbe && (
+            <SubCard className="mt-3 p-2.5 text-xs border-alumni-cyan/28">
+              <div className="flex items-center justify-between font-mono-num text-[10px]">
+                <span className="text-alumni-text-muted">LAST LIVE MUSE API PROBE</span>
+                <span className={lastMuseProbe.ok ? 'text-alumni-nominal' : 'text-alumni-caution'}>
+                  {lastMuseProbe.ok ? `OK · ${lastMuseProbe.latencyMs}ms` : 'ERROR'}
+                </span>
+              </div>
+              <div className="text-alumni-text-strong mt-1">
+                {lastMuseProbe.ok
+                  ? `${lastMuseProbe.decision?.maneuver ?? 'LOCAL'} (${lastMuseProbe.decision?.targetSpeedMph ?? 0} MPH) — ${lastMuseProbe.decision?.rationale ?? 'Verified'}`
+                  : lastMuseProbe.error}
+              </div>
+            </SubCard>
+          )}
+
+          {lastMuseError && !lastMuseProbe?.error && (
+            <div className="mt-2 text-[11px] font-mono-num text-alumni-caution">
+              LAST GATEWAY NOTE: {lastMuseError}
+            </div>
+          )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#00F0FF]/18">
-          <button
-            onClick={() => void requestManualMuseDecision('Connectivity gateway probe')}
-            className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#07212C] hover:bg-[#0D3546] border border-[#00F0FF]/50 text-[#00F0FF] font-display text-xs font-bold cursor-pointer"
+        <div className="flex items-center justify-end gap-2 pt-3 border-t border-alumni-cyan/18">
+          <ActionButton
+            variant="secondary"
+            size="sm"
+            disabled={museProbing || offlineMode}
+            onClick={() => void probeMuseApi()}
           >
             <Radio className="w-3.5 h-3.5" />
-            TEST DECISION ROUNDTRIP
-          </button>
+            {museProbing ? 'PROBING MUSE API…' : 'TEST MUSE API'}
+          </ActionButton>
         </div>
-      </section>
+      </Panel>
 
-      <aside className="col-span-12 lg:col-span-5 alumni-panel p-4 flex flex-col justify-between">
+      <Panel as="aside" padding="lg" className="col-span-12 lg:col-span-5 flex flex-col justify-between">
         <div>
           <PanelHeader title="FAIL-SAFE DISCONNECTION RULES" />
-          <div className="space-y-3 text-xs text-[#8ADCE6]">
-            <div className="p-3 rounded-lg bg-[#06141C] border border-[#00F0FF]/20">
-              <div className="font-display font-bold text-[#00F0FF] mb-1">1. Zero Dependence on Continuous Cloud Stream</div>
+          <div className="space-y-3 text-xs text-alumni-text-secondary">
+            <SubCard>
+              <div className="font-display font-bold text-alumni-cyan mb-1">
+                1. Zero Dependence on Continuous Cloud Stream
+              </div>
               Local deterministic physics execute at 60Hz inside the browser. Remote AI calls occur only at sparse decision points.
-            </div>
-            <div className="p-3 rounded-lg bg-[#06141C] border border-[#00F0FF]/20">
-              <div className="font-display font-bold text-[#00F0FF] mb-1">2. Instant Offline Fallback</div>
+            </SubCard>
+            <SubCard>
+              <div className="font-display font-bold text-alumni-cyan mb-1">
+                2. Instant Offline Fallback
+              </div>
               If network drops, latency exceeds timeout, or the $10 budget reserve threshold is reached, ALUMNI OS transitions to the local deterministic controller without halting the 3D simulation.
-            </div>
-            <div className="p-3 rounded-lg bg-[#06141C] border border-[#00F0FF]/20">
-              <div className="font-display font-bold text-[#00F0FF] mb-1">3. Local Known-Road Manifests</div>
-              San Francisco Bridge and New York City road records are cached locally and verified by hash with zero external chain dependency.
-            </div>
+            </SubCard>
+            <SubCard>
+              <div className="font-display font-bold text-alumni-cyan mb-1">
+                3. Private Blockchain Map (GPS-Free Memory)
+              </div>
+              Oakland Marathon to San Francisco Wharf spatial blocks are stored locally on a private hash-chained ledger so Muse verifies location and prior-car actions even if satellite, GPS, or cellular drops.
+            </SubCard>
           </div>
         </div>
-      </aside>
+      </Panel>
     </div>
   );
 };
@@ -250,14 +281,13 @@ export const Screen13PrivacyAndBudget: React.FC = () => {
 
   return (
     <div className="grid grid-cols-12 gap-4 h-full">
-      {/* Left: Owner Data-Sharing Preferences */}
-      <section className="col-span-12 lg:col-span-6 alumni-panel p-4 flex flex-col justify-between overflow-y-auto alumni-scroll">
+      <Panel padding="lg" className="col-span-12 lg:col-span-6 flex flex-col justify-between overflow-y-auto alumni-scroll">
         <div>
           <PanelHeader
             title="DATA-SHARING PREFERENCES"
-            right={<span className="font-mono-num text-[10px] text-[#00F0FF]">OWNER CONTROLLED</span>}
+            right={<StatusLabel tone="cyan">OWNER CONTROLLED</StatusLabel>}
           />
-          <p className="text-xs text-[#7CD0DC] mb-3">
+          <p className="text-xs text-alumni-text-secondary mb-3">
             Toggle simulation telemetry sharing. Disabling Driving Behavior keeps Muse Ember strictly in local deterministic fallback mode. Raw camera video and vehicle location histories are never written to any public ledger.
           </p>
 
@@ -288,116 +318,99 @@ export const Screen13PrivacyAndBudget: React.FC = () => {
             ).map((item) => {
               const enabled = dataPrefs[item.key];
               return (
-                <div
-                  key={item.key}
-                  className="p-3 rounded-lg bg-[#06141C] border border-[#00F0FF]/22 flex items-center justify-between gap-3"
-                >
+                <SubCard key={item.key} className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="font-display text-xs font-bold text-[#E6FEFF]">{item.label}</div>
-                    <div className="text-[11px] text-[#6DBEC9] mt-0.5">{item.desc}</div>
+                    <div className="font-display text-xs font-bold text-alumni-text-strong">{item.label}</div>
+                    <div className="text-[11px] text-alumni-text-muted mt-0.5">{item.desc}</div>
                   </div>
-                  <button
+                  <ActionButton
+                    size="xs"
+                    pill
+                    active={enabled}
                     onClick={() => toggleDataPref(item.key)}
-                    className={`px-3 py-1.5 rounded-full font-mono-num text-[11px] font-bold shrink-0 cursor-pointer border transition-colors ${
-                      enabled
-                        ? 'bg-[#00F0FF] text-[#031015] border-[#00F0FF]'
-                        : 'bg-[#07161E] text-[#6CBEC9] border-[#00F0FF]/30'
-                    }`}
                   >
                     {enabled ? 'ALLOWED' : 'BLOCKED'}
-                  </button>
-                </div>
+                  </ActionButton>
+                </SubCard>
               );
             })}
           </div>
         </div>
-      </section>
+      </Panel>
 
-      {/* Right: Muse Ember $10 API Budget Tracker */}
-      <section className="col-span-12 lg:col-span-6 alumni-panel p-4 flex flex-col justify-between overflow-y-auto alumni-scroll">
+      <Panel padding="lg" className="col-span-12 lg:col-span-6 flex flex-col justify-between overflow-y-auto alumni-scroll">
         <div>
           <PanelHeader
             title="MUSE EMBER API BUDGET ($10 CEILING)"
             right={
-              <span
-                className={`font-mono-num text-[11px] font-bold ${
+              <StatusLabel
+                tone={
                   budget.status === 'HEALTHY'
-                    ? 'text-[#34D399]'
+                    ? 'nominal'
                     : budget.status === 'WARNING'
-                      ? 'text-[#F59E0B]'
-                      : 'text-[#F87171]'
-                }`}
+                      ? 'caution'
+                      : 'critical'
+                }
               >
                 {budget.status}
-              </span>
+              </StatusLabel>
             }
           />
 
-          {/* Budget Progress Gauge with Warning ($7.50) & Final-Testing Reserve ($8.50) markers */}
-          <div className="p-3.5 rounded-xl bg-[#06151E] border border-[#00F0FF]/28 mb-3">
+          <SubCard className="p-3.5 mb-3 border-alumni-cyan/28">
             <div className="flex items-baseline justify-between">
               <div>
-                <div className="text-[10px] font-mono-num text-[#5CB1BD]">ESTIMATED PROJECT SPEND</div>
-                <div className="font-display text-2xl font-bold text-[#00F0FF] font-mono-num">
+                <div className="text-[10px] font-mono-num text-alumni-text-muted">ESTIMATED PROJECT SPEND</div>
+                <div className="font-display text-2xl font-bold text-alumni-cyan font-mono-num">
                   ${budget.projectSpendUsd.toFixed(5)}
-                  <span className="text-xs text-[#69C0CC] ml-1.5">/ ${budget.projectCeilingUsd.toFixed(2)}</span>
+                  <span className="text-xs text-alumni-text-muted ml-1.5">
+                    / ${budget.projectCeilingUsd.toFixed(2)}
+                  </span>
                 </div>
               </div>
               <div className="text-right">
-                <div className="text-[10px] font-mono-num text-[#5CB1BD]">THIS SESSION</div>
-                <div className="font-mono-num text-sm font-bold text-[#D5F9FD]">
+                <div className="text-[10px] font-mono-num text-alumni-text-muted">THIS SESSION</div>
+                <div className="font-mono-num text-sm font-bold text-alumni-text-strong">
                   ${budget.sessionSpendUsd.toFixed(5)}
                 </div>
               </div>
             </div>
 
-            <div className="relative w-full h-3 rounded-full bg-[#09202B] border border-[#00F0FF]/25 mt-3 overflow-hidden">
-              <div
-                className="h-full bg-[#00F0FF]"
-                style={{ width: `${Math.max(1.5, spendPct)}%` }}
-              />
-              <div
-                className="absolute top-0 bottom-0 w-[2px] bg-[#F59E0B]"
-                style={{ left: `${warningPct}%` }}
-                title="Warning threshold ($7.50)"
-              />
-              <div
-                className="absolute top-0 bottom-0 w-[2px] bg-[#F87171]"
-                style={{ left: `${softCapPct}%` }}
-                title="Final testing reserve ($8.50 soft cap)"
+            <div className="mt-3">
+              <ProgressBar
+                percent={Math.max(1.5, spendPct)}
+                heightClass="h-3"
+                markers={[
+                  { percent: warningPct, colorClass: 'bg-alumni-caution', title: 'Warning threshold ($7.50)' },
+                  { percent: softCapPct, colorClass: 'bg-alumni-critical', title: 'Final testing reserve ($8.50 soft cap)' },
+                ]}
               />
             </div>
 
-            <div className="flex items-center justify-between text-[10px] font-mono-num text-[#5DB3BF] mt-1.5">
+            <div className="flex items-center justify-between text-[10px] font-mono-num text-alumni-text-muted mt-1.5">
               <span>$0.00</span>
-              <span className="text-[#F59E0B]">WARN $7.50</span>
-              <span className="text-[#F87171]">RESERVE $8.50</span>
+              <span className="text-alumni-caution">WARN $7.50</span>
+              <span className="text-alumni-critical">RESERVE $8.50</span>
               <span>CEILING $10.00</span>
             </div>
-          </div>
+          </SubCard>
 
           <MetricRow label="Project Spending Ceiling" value={`$${budget.projectCeilingUsd.toFixed(2)} USD`} tone="cyan" />
           <MetricRow label="Final-Testing Reserve" value={`$${budget.finalTestingReserveUsd.toFixed(2)} USD (locks remote at $8.50)`} />
           <MetricRow label="Total Token Usage" value={`${budget.totalPromptTokens.toLocaleString()} in · ${budget.totalOutputTokens.toLocaleString()} out`} />
           <MetricRow label="Model Calls (Remote / Fallback)" value={`${budget.remoteCalls} remote · ${budget.fallbackCalls} deterministic`} />
-          <MetricRow label="Reconciliation Delay Buffer" value={`+${budget.reconciliationBufferPct}% conservative estimate`} tone="amber" />
+          <MetricRow label="Reconciliation Delay Buffer" value={`+${budget.reconciliationBufferPct}% conservative estimate`} tone="caution" />
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#00F0FF]/18">
-          <button
-            onClick={resetSessionBudget}
-            className="px-3 py-1.5 rounded-lg border border-[#00F0FF]/35 text-[#85DCE6] hover:text-[#00F0FF] font-mono-num text-[11px] cursor-pointer"
-          >
+        <div className="flex items-center justify-between gap-2 pt-3 border-t border-alumni-cyan/18">
+          <ActionButton size="xs" variant="ghost" onClick={resetSessionBudget}>
             RESET SESSION COUNTER
-          </button>
-          <button
-            onClick={() => setActiveScreen(14)}
-            className="px-4 py-1.5 rounded-full bg-[#00F0FF] text-[#031015] font-display text-xs font-bold cursor-pointer"
-          >
+          </ActionButton>
+          <ActionButton variant="primary" size="sm" pill onClick={() => setActiveScreen(14)}>
             INSPECT MODEL CALL LOG › 14
-          </button>
+          </ActionButton>
         </div>
-      </section>
+      </Panel>
     </div>
   );
 };
@@ -410,11 +423,11 @@ export const Screen14DataAccessLog: React.FC = () => {
   const [tab, setTab] = useState<'ACCESS' | 'MODEL' | 'EVENTS'>('MODEL');
 
   return (
-    <div className="alumni-panel p-4 h-full flex flex-col min-h-0">
+    <Panel padding="lg" className="h-full flex flex-col min-h-0">
       <PanelHeader
         title="DATA ACCESS LOG · MODEL CALL TRACE · DRIVING EVENTS"
         right={
-          <div className="flex items-center gap-1.5">
+          <>
             {(
               [
                 ['MODEL', `MODEL TRACE (${traces.length})`],
@@ -422,27 +435,20 @@ export const Screen14DataAccessLog: React.FC = () => {
                 ['ACCESS', `DATA ACCESS (${accessLogs.length})`],
               ] as const
             ).map(([id, label]) => (
-              <button
-                key={id}
-                onClick={() => setTab(id)}
-                className={`px-3 py-1 rounded text-[11px] font-display font-bold tracking-wider border cursor-pointer ${
-                  tab === id
-                    ? 'bg-[#00F0FF] text-[#031015] border-[#00F0FF]'
-                    : 'bg-[#06141C] text-[#84DBE5] border-[#00F0FF]/25 hover:border-[#00F0FF]'
-                }`}
-              >
+              <ActionButton key={id} size="xs" active={tab === id} onClick={() => setTab(id)}>
                 {label}
-              </button>
+              </ActionButton>
             ))}
-          </div>
+          </>
         }
       />
 
-      <div className="flex items-center justify-between text-[11px] font-mono-num text-[#68C4D0] pb-2 mb-2 border-b border-[#00F0FF]/15 shrink-0">
+      <div className="flex items-center justify-between text-[11px] font-mono-num text-alumni-text-muted pb-2 mb-2 border-b border-alumni-cyan/15 shrink-0">
         <span>
-          COMBINED MODEL USAGE: {budget.totalCalls} CALLS · {(budget.totalPromptTokens + budget.totalOutputTokens).toLocaleString()} TOKENS
+          COMBINED MODEL USAGE: {budget.totalCalls} CALLS ·{' '}
+          {(budget.totalPromptTokens + budget.totalOutputTokens).toLocaleString()} TOKENS
         </span>
-        <span className="text-[#00F0FF]">
+        <span className="text-alumni-cyan">
           ESTIMATED PROJECT SPEND: ${budget.projectSpendUsd.toFixed(5)} / ${budget.projectCeilingUsd.toFixed(2)}
         </span>
       </div>
@@ -450,7 +456,7 @@ export const Screen14DataAccessLog: React.FC = () => {
       <div className="flex-1 overflow-y-auto alumni-scroll">
         {tab === 'MODEL' && (
           <table className="w-full text-left border-collapse text-xs">
-            <thead className="sticky top-0 bg-[#050E13] text-[10px] font-mono-num text-[#58B0BC] border-b border-[#00F0FF]/25">
+            <thead className="sticky top-0 bg-alumni-surface text-[10px] font-mono-num text-alumni-text-muted border-b border-alumni-cyan/25">
               <tr>
                 <th className="py-2 px-2">ID / TIME</th>
                 <th className="py-2 px-2">SCENARIO</th>
@@ -462,37 +468,37 @@ export const Screen14DataAccessLog: React.FC = () => {
                 <th className="py-2 px-2 text-right">EST COST</th>
               </tr>
             </thead>
-            <tbody className="font-mono-num divide-y divide-[#00F0FF]/10">
+            <tbody className="font-mono-num divide-y divide-alumni-cyan/10">
               {traces.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-[#58B0BC]">
+                  <td colSpan={8} className="py-8 text-center text-alumni-text-muted">
                     No Muse Ember model calls recorded yet. Start a simulation on Screen 16 or click Query Muse on Screen 17.
                   </td>
                 </tr>
               ) : (
                 traces.map((t) => (
-                  <tr key={t.id} className="hover:bg-[#081A24]">
+                  <tr key={t.id} className="hover:bg-alumni-surface-hover">
                     <td className="py-2 px-2 whitespace-nowrap">
-                      <div className="text-[#00F0FF]">{t.id}</div>
-                      <div className="text-[10px] text-[#55A7B3]">{t.timestampIso.slice(11, 19)}</div>
+                      <div className="text-alumni-cyan">{t.id}</div>
+                      <div className="text-[10px] text-alumni-text-muted">{t.timestampIso.slice(11, 19)}</div>
                     </td>
                     <td className="py-2 px-2 uppercase text-[11px]">{t.scenarioId}</td>
                     <td className="py-2 px-2">
-                      <div className="text-[#D4F8FC]">{t.model}</div>
-                      <div className="text-[10px] text-[#66BECA]">{t.source}</div>
+                      <div className="text-alumni-text-strong">{t.model}</div>
+                      <div className="text-[10px] text-alumni-text-muted">{t.source}</div>
                     </td>
                     <td className="py-2 px-2">
-                      <div className="text-[#00F0FF] font-semibold">{t.maneuver}</div>
-                      <div className="text-[10px] text-[#8CDCE6] max-w-xs truncate">{t.rationale}</div>
+                      <div className="text-alumni-cyan font-semibold">{t.maneuver}</div>
+                      <div className="text-[10px] text-alumni-text max-w-xs truncate">{t.rationale}</div>
                     </td>
                     <td className="py-2 px-2">
-                      <span className={t.overridden ? 'text-[#F59E0B]' : 'text-[#34D399]'}>
+                      <span className={t.overridden ? 'text-alumni-caution' : 'text-alumni-nominal'}>
                         {t.safetyStatus}
                       </span>
                     </td>
                     <td className="py-2 px-2 text-right">{t.promptTokens + t.outputTokens}</td>
                     <td className="py-2 px-2 text-right">{t.latencyMs}ms</td>
-                    <td className="py-2 px-2 text-right text-[#00F0FF]">${t.estimatedCostUsd.toFixed(6)}</td>
+                    <td className="py-2 px-2 text-right text-alumni-cyan">${t.estimatedCostUsd.toFixed(6)}</td>
                   </tr>
                 ))
               )}
@@ -503,38 +509,35 @@ export const Screen14DataAccessLog: React.FC = () => {
         {tab === 'EVENTS' && (
           <div className="space-y-2 pr-1">
             {events.length === 0 ? (
-              <div className="py-8 text-center text-xs font-mono-num text-[#58B0BC]">
+              <div className="py-8 text-center text-xs font-mono-num text-alumni-text-muted">
                 No driving events recorded yet. Load or start a scenario to populate the trace.
               </div>
             ) : (
               events.map((ev) => (
-                <div
-                  key={ev.id}
-                  className="p-2.5 rounded-lg bg-[#06141C] border border-[#00F0FF]/20 flex items-start justify-between gap-3 text-xs"
-                >
+                <SubCard key={ev.id} className="p-2.5 flex items-start justify-between gap-3 text-xs">
                   <div>
                     <div className="flex items-center gap-2 font-mono-num text-[10px]">
-                      <span className="text-[#00F0FF]">{ev.id}</span>
-                      <span className="text-[#58B0BC]">{ev.category}</span>
+                      <span className="text-alumni-cyan">{ev.id}</span>
+                      <span className="text-alumni-text-muted">{ev.category}</span>
                       <span
                         className={
                           ev.severity === 'CRITICAL'
-                            ? 'text-[#F87171]'
+                            ? 'text-alumni-critical'
                             : ev.severity === 'WARN'
-                              ? 'text-[#F59E0B]'
-                              : 'text-[#34D399]'
+                              ? 'text-alumni-caution'
+                              : 'text-alumni-nominal'
                         }
                       >
                         {ev.severity}
                       </span>
                     </div>
-                    <div className="font-semibold text-[#E2FDFF] mt-0.5">{ev.title}</div>
-                    <div className="text-[#82D6E0] text-[11px]">{ev.detail}</div>
+                    <div className="font-semibold text-alumni-text-strong mt-0.5">{ev.title}</div>
+                    <div className="text-alumni-text-secondary text-[11px]">{ev.detail}</div>
                   </div>
-                  <div className="font-mono-num text-[10px] text-[#58B0BC] shrink-0">
+                  <div className="font-mono-num text-[10px] text-alumni-text-muted shrink-0">
                     {ev.timestampIso.slice(11, 19)}
                   </div>
-                </div>
+                </SubCard>
               ))
             )}
           </div>
@@ -542,7 +545,7 @@ export const Screen14DataAccessLog: React.FC = () => {
 
         {tab === 'ACCESS' && (
           <table className="w-full text-left border-collapse text-xs">
-            <thead className="sticky top-0 bg-[#050E13] text-[10px] font-mono-num text-[#58B0BC] border-b border-[#00F0FF]/25">
+            <thead className="sticky top-0 bg-alumni-surface text-[10px] font-mono-num text-alumni-text-muted border-b border-alumni-cyan/25">
               <tr>
                 <th className="py-2 px-2">LOG ID</th>
                 <th className="py-2 px-2">TIMESTAMP</th>
@@ -552,16 +555,16 @@ export const Screen14DataAccessLog: React.FC = () => {
                 <th className="py-2 px-2 text-right">DECISION</th>
               </tr>
             </thead>
-            <tbody className="font-mono-num divide-y divide-[#00F0FF]/10">
+            <tbody className="font-mono-num divide-y divide-alumni-cyan/10">
               {accessLogs.map((log) => (
-                <tr key={log.id} className="hover:bg-[#081A24]">
-                  <td className="py-2 px-2 text-[#00F0FF]">{log.id}</td>
-                  <td className="py-2 px-2 text-[#64BCC8]">{log.timestampIso.slice(11, 19)}</td>
+                <tr key={log.id} className="hover:bg-alumni-surface-hover">
+                  <td className="py-2 px-2 text-alumni-cyan">{log.id}</td>
+                  <td className="py-2 px-2 text-alumni-text-muted">{log.timestampIso.slice(11, 19)}</td>
                   <td className="py-2 px-2">{log.partyRole}</td>
-                  <td className="py-2 px-2 text-[#D5F9FD]">{log.dataCategory}</td>
-                  <td className="py-2 px-2 text-[#85DCE6]">{log.consentScope}</td>
+                  <td className="py-2 px-2 text-alumni-text-strong">{log.dataCategory}</td>
+                  <td className="py-2 px-2 text-alumni-text-secondary">{log.consentScope}</td>
                   <td className="py-2 px-2 text-right">
-                    <span className={log.decision === 'ALLOWED' ? 'text-[#34D399]' : 'text-[#F59E0B]'}>
+                    <span className={log.decision === 'ALLOWED' ? 'text-alumni-nominal' : 'text-alumni-caution'}>
                       {log.decision}
                     </span>
                   </td>
@@ -571,7 +574,7 @@ export const Screen14DataAccessLog: React.FC = () => {
           </table>
         )}
       </div>
-    </div>
+    </Panel>
   );
 };
 
@@ -582,46 +585,106 @@ export const Screen15SecuritySoftware: React.FC = () => {
   const {
     adapterMode,
     setAdapterMode,
+    museGatewayStatus,
+    museProbing,
+    lastMuseProbe,
+    probeMuseApi,
     roadMemoryRecord,
     roadLedger,
+    blockchainMarkers,
     verifyRoadMemoryNow,
     lastSafetyValidation,
   } = useSimulation();
 
-  const adapterOptions: Array<{ id: MuseAdapterMode; name: string; detail: string }> = [
+  const extConfigured = Boolean(museGatewayStatus?.externalMuseConfigured);
+
+  const adapterOptions: Array<{
+    id: MuseAdapterMode;
+    name: string;
+    badge?: string;
+    detail: string;
+  }> = [
+    {
+      id: 'muse-ember-api',
+      name: `Muse Ember · ${museGatewayStatus?.externalMuseModel ?? 'muse-ember-1.0'} (${museGatewayStatus?.externalMuseHost ?? 'api.meta.ai'})`,
+      badge: extConfigured ? `READY · ${museGatewayStatus?.externalMuseHost}` : 'SET MODEL_API_KEY',
+      detail:
+        'Connects server-side to https://api.meta.ai/v1/chat/completions using model muse-ember-1.0 (or custom MODEL_BASE_URL / MODEL_ID) with MODEL_API_KEY in Settings > Secrets.',
+    },
     {
       id: 'muse-ember-lite',
-      name: 'Muse Ember · Low-Latency Flash Lite API',
-      detail: 'Server-side structured JSON maneuver adapter optimized for minimal latency and lowest token cost within $10 budget.',
+      name: 'Muse Ember · Low-Latency Flash Lite Gateway',
+      badge: museGatewayStatus?.geminiConfigured ? 'READY' : 'UNCONFIGURED',
+      detail:
+        'Built-in server-side structured JSON maneuver adapter optimized for minimal latency and lowest token cost within the $10 budget.',
     },
     {
       id: 'muse-ember-hydrogen',
-      name: 'Muse Ember · Hydrogen Reasoning API',
-      detail: 'Server-side Gemini 4 Hydrogen adapter with low-latency thinking level for multi-hazard urban conflicts.',
+      name: 'Muse Ember · Hydrogen Reasoning Gateway',
+      badge: museGatewayStatus?.geminiConfigured ? 'READY' : 'UNCONFIGURED',
+      detail:
+        'Built-in server-side reasoning adapter with low-latency thinking level for multi-hazard urban conflicts.',
     },
     {
       id: 'local-deterministic',
       name: 'Muse Ember · Local Deterministic Controller',
-      detail: 'Zero-spend offline fallback controller executing deterministic lane, signal, and hazard avoidance locally.',
+      badge: 'OFFLINE $0',
+      detail:
+        'Zero-spend offline fallback controller executing deterministic lane, signal, and hazard avoidance locally.',
     },
   ];
 
   return (
     <div className="grid grid-cols-12 gap-4 h-full">
-      {/* Left: Software Integrity & Model Adapter Config */}
-      <section className="col-span-12 lg:col-span-6 alumni-panel p-4 flex flex-col justify-between overflow-y-auto alumni-scroll">
+      <Panel padding="lg" className="col-span-12 lg:col-span-6 flex flex-col justify-between overflow-y-auto alumni-scroll">
         <div>
           <PanelHeader
-            title="MODEL ADAPTER & SOFTWARE STATE"
-            right={<span className="font-mono-num text-[10px] text-[#34D399]">ALUMNI OS MVP v0.4</span>}
+            title="MUSE API ADAPTER & SOFTWARE STATE"
+            right={
+              <ActionButton
+                size="xs"
+                variant="secondary"
+                disabled={museProbing}
+                onClick={() => void probeMuseApi()}
+              >
+                <Radio className="w-3 h-3" />
+                {museProbing ? 'PROBING…' : 'PROBE MUSE API'}
+              </ActionButton>
+            }
           />
           <MetricRow label="OS Build" value="ALUMNI OS 0.4.0-mvp (Honda Prelude UX)" tone="cyan" />
-          <MetricRow label="Safety Supervisor Status" value={lastSafetyValidation.supervisorState} tone="green" />
-          <MetricRow label="Server API Key Isolation" value="SERVER-SIDE PROXY ONLY (/api/muse/decide)" tone="green" />
-          <MetricRow label="Raw Video / GPS on Public Chain" value="PROHIBITED (LOCAL HASHED LEDGER ONLY)" tone="cyan" />
+          <MetricRow label="Safety Supervisor Status" value={lastSafetyValidation.supervisorState} tone="nominal" />
+          <MetricRow
+            label="Muse API Endpoints"
+            value="/api/muse/status · /api/muse/test · /api/muse/decide"
+            tone="nominal"
+          />
+          <MetricRow
+            label="Credential Boundary"
+            value="SERVER SECRETS ONLY (MODEL_API_KEY / GEMINI_API_KEY)"
+            tone="cyan"
+          />
+
+          {lastMuseProbe && (
+            <SubCard className="mt-3 p-2.5 text-[11px] font-mono-num border-alumni-cyan/30">
+              <div className="flex items-center justify-between">
+                <span className="text-alumni-text-muted">LIVE PROBE RESULT</span>
+                <span className={lastMuseProbe.ok ? 'text-alumni-nominal' : 'text-alumni-caution'}>
+                  {lastMuseProbe.ok
+                    ? `PASS · ${lastMuseProbe.latencyMs}ms · ${lastMuseProbe.provider}`
+                    : `FAILED · ${lastMuseProbe.latencyMs}ms`}
+                </span>
+              </div>
+              <div className="text-alumni-text-strong mt-1">
+                {lastMuseProbe.ok
+                  ? `${lastMuseProbe.decision?.maneuver ?? 'LOCAL'} @ ${lastMuseProbe.decision?.targetSpeedMph ?? 0} MPH — ${lastMuseProbe.decision?.rationale ?? 'Adapter ready'}`
+                  : lastMuseProbe.error}
+              </div>
+            </SubCard>
+          )}
 
           <div className="mt-4">
-            <div className="text-[10px] font-mono-num tracking-wider text-[#58B0BC] mb-2">
+            <div className="text-[10px] font-mono-num tracking-wider text-alumni-text-muted mb-2">
               SELECT MUSE EMBER MODEL ADAPTER
             </div>
             <div className="space-y-2">
@@ -630,82 +693,106 @@ export const Screen15SecuritySoftware: React.FC = () => {
                 return (
                   <button
                     key={opt.id}
+                    type="button"
                     onClick={() => setAdapterMode(opt.id)}
                     className={`w-full text-left p-3 rounded-lg border transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[#00F0FF]/14 border-[#00F0FF] text-[#E8FEFF]'
-                        : 'bg-[#06141C] border-[#00F0FF]/22 text-[#80D6E0] hover:border-[#00F0FF]/60'
+                        ? 'bg-alumni-cyan/14 border-alumni-cyan text-alumni-text-strong'
+                        : 'bg-alumni-surface-elevated border-alumni-cyan/22 text-alumni-text-secondary hover:border-alumni-cyan/60'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-display text-xs font-bold text-[#00F0FF]">{opt.name}</span>
-                      {active && <CheckCircle2 className="w-4 h-4 text-[#00F0FF]" />}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-xs font-bold text-alumni-cyan">{opt.name}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {opt.badge && (
+                          <span className="text-[9px] font-mono-num px-1.5 py-0.5 rounded bg-alumni-rail border border-alumni-cyan/25 text-alumni-text-secondary">
+                            {opt.badge}
+                          </span>
+                        )}
+                        {active && <CheckCircle2 className="w-4 h-4 text-alumni-cyan" />}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-[#8CDCE6] mt-1">{opt.detail}</div>
+                    <div className="text-[11px] text-alumni-text mt-1">{opt.detail}</div>
                   </button>
                 );
               })}
             </div>
           </div>
         </div>
-      </section>
+      </Panel>
 
-      {/* Right: Known-Road Infrastructure Verification & Append-Only Local Ledger */}
-      <section className="col-span-12 lg:col-span-6 alumni-panel p-4 flex flex-col min-h-0">
+      <Panel padding="lg" className="col-span-12 lg:col-span-6 flex flex-col min-h-0">
         <PanelHeader
           title="KNOWN-ROAD INTEGRITY & LOCAL LEDGER"
           right={
-            <button
-              onClick={verifyRoadMemoryNow}
-              className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#07212C] hover:bg-[#0D3546] border border-[#00F0FF]/50 text-[#00F0FF] font-mono-num text-[10px] cursor-pointer"
-            >
+            <ActionButton size="xs" variant="secondary" onClick={verifyRoadMemoryNow}>
               <RefreshCw className="w-3 h-3" />
               VERIFY MANIFEST
-            </button>
+            </ActionButton>
           }
         />
 
-        <div className="p-3 rounded-lg bg-[#06151E] border border-[#00F0FF]/28 mb-3 shrink-0 font-mono-num text-[11px] space-y-1">
+        <SubCard className="mb-3 shrink-0 font-mono-num text-[11px] space-y-1 border-alumni-cyan/28">
           <div className="flex justify-between">
-            <span className="text-[#5CB1BD]">ACTIVE RECORD</span>
-            <span className="text-[#00F0FF]">{roadMemoryRecord.recordId} (v{roadMemoryRecord.version})</span>
+            <span className="text-alumni-text-muted">ACTIVE RECORD</span>
+            <span className="text-alumni-cyan">{roadMemoryRecord.recordId} (v{roadMemoryRecord.version})</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-[#5CB1BD]">CONTENT HASH</span>
-            <span className="text-[#34D399] truncate ml-3">{roadMemoryRecord.contentHash}</span>
+            <span className="text-alumni-text-muted">CONTENT HASH</span>
+            <span className="text-alumni-nominal truncate ml-3">{roadMemoryRecord.contentHash}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-[#5CB1BD]">SIGNED MANIFEST</span>
-            <span className="text-[#9BE8F0] truncate ml-3">{roadMemoryRecord.manifestSignature}</span>
+            <span className="text-alumni-text-muted">SIGNED MANIFEST</span>
+            <span className="text-alumni-text truncate ml-3">{roadMemoryRecord.manifestSignature}</span>
           </div>
-        </div>
+        </SubCard>
 
-        <div className="text-[10px] font-mono-num text-[#58B0BC] mb-1.5 shrink-0">
-          APPEND-ONLY LOCAL OBSERVATION LEDGER ({roadLedger.length} HASH-CHAINED RECORDS)
+        <div className="text-[10px] font-mono-num text-alumni-text-muted mb-1.5 shrink-0">
+          PRIVATE BLOCKCHAIN MAP ({blockchainMarkers.filter((m) => m.verifiedByEgo).length}/{blockchainMarkers.length} SPATIAL BLOCKS VERIFIED · {roadLedger.length} LEDGER ENTRIES)
+        </div>
+        <div className="mb-2.5 grid grid-cols-2 gap-1.5 shrink-0 max-h-36 overflow-y-auto alumni-scroll pr-1">
+          {blockchainMarkers.map((m) => (
+            <div
+              key={m.blockHeight}
+              className={`px-2 py-1.5 rounded-md border text-[10px] font-mono-num ${
+                m.verifiedByEgo
+                  ? 'border-alumni-cyan/40 bg-alumni-cyan/8 text-alumni-text-strong'
+                  : 'border-neutral-200 bg-neutral-50 text-neutral-500'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">
+                  #{m.blockHeight} · {m.mileLabel}
+                </span>
+                <span className={m.verifiedByEgo ? 'text-alumni-cyan font-bold' : 'text-neutral-400'}>
+                  {m.verifiedByEgo ? 'VERIFIED' : 'AHEAD'}
+                </span>
+              </div>
+              <div className="truncate text-[9px] mt-0.5">{m.locationLabel}</div>
+              <div className="truncate text-[9px] text-neutral-500">PRIOR: {m.priorCarAction}</div>
+            </div>
+          ))}
         </div>
         <div className="flex-1 overflow-y-auto alumni-scroll space-y-1.5 pr-1">
           {roadLedger
             .slice()
             .reverse()
             .map((entry) => (
-              <div
-                key={entry.seq}
-                className="p-2.5 rounded-lg bg-[#06141C] border border-[#00F0FF]/18 text-[11px]"
-              >
+              <SubCard key={entry.seq} className="p-2.5 text-[11px]">
                 <div className="flex items-center justify-between font-mono-num text-[10px]">
-                  <span className="text-[#00F0FF]">
+                  <span className="text-alumni-cyan">
                     #{entry.seq} · {entry.eventType}
                   </span>
-                  <span className="text-[#59B0BC]">{entry.timestampIso.slice(11, 19)}</span>
+                  <span className="text-alumni-text-muted">{entry.timestampIso.slice(11, 19)}</span>
                 </div>
-                <div className="text-[#C8F5FA] mt-0.5">{entry.summary}</div>
-                <div className="font-mono-num text-[9px] text-[#4E9EA9] mt-0.5 truncate">
+                <div className="text-alumni-text-strong mt-0.5">{entry.summary}</div>
+                <div className="font-mono-num text-[9px] text-alumni-text-dim mt-0.5 truncate">
                   HASH {entry.entryHash} ← PREV {entry.previousHash.slice(0, 20)}…
                 </div>
-              </div>
+              </SubCard>
             ))}
         </div>
-      </section>
+      </Panel>
     </div>
   );
 };
@@ -718,41 +805,31 @@ export const Screen30ConnectedEcosystem: React.FC = () => {
   const [view, setView] = useState<'COMBINED' | 'SIMULATION'>('COMBINED');
 
   return (
-    <div className="alumni-panel p-4 h-full flex flex-col min-h-0">
+    <Panel padding="lg" className="h-full flex flex-col min-h-0">
       <PanelHeader
         title="CONNECTED ECOSYSTEM — FEDERATED OEM & SIMULATION ARCHITECTURE"
         right={
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => setView('COMBINED')}
-              className={`px-3 py-1 rounded text-[10px] font-display font-bold border cursor-pointer ${
-                view === 'COMBINED'
-                  ? 'bg-[#00F0FF] text-[#031015] border-[#00F0FF]'
-                  : 'border-[#00F0FF]/30 text-[#85DCE6]'
-              }`}
-            >
+          <>
+            <ActionButton size="xs" active={view === 'COMBINED'} onClick={() => setView('COMBINED')}>
               OEM + SIMULATION VIEW
-            </button>
-            <button
-              onClick={() => setView('SIMULATION')}
-              className={`px-3 py-1 rounded text-[10px] font-display font-bold border cursor-pointer ${
-                view === 'SIMULATION'
-                  ? 'bg-[#00F0FF] text-[#031015] border-[#00F0FF]'
-                  : 'border-[#00F0FF]/30 text-[#85DCE6]'
-              }`}
-            >
+            </ActionButton>
+            <ActionButton size="xs" active={view === 'SIMULATION'} onClick={() => setView('SIMULATION')}>
               SIMULATION PIPELINE FOCUS
-            </button>
-          </div>
+            </ActionButton>
+          </>
         }
       />
 
       <div className="flex-1 grid grid-cols-12 gap-4 min-h-0 overflow-y-auto alumni-scroll">
-        {/* Left/Top: OEM Service Relationships (Preserved Federation Diagram) */}
         {view === 'COMBINED' && (
-          <div className="col-span-12 lg:col-span-6 p-3.5 rounded-xl bg-[#051218] border border-[#00F0FF]/24 flex flex-col justify-between">
+          <Panel
+            as="div"
+            variant="subtle"
+            padding="md"
+            className="col-span-12 lg:col-span-6 flex flex-col justify-between"
+          >
             <div>
-              <div className="font-display text-xs font-bold text-[#00F0FF] tracking-wider mb-3">
+              <div className="font-display text-xs font-bold text-alumni-cyan tracking-wider mb-3">
                 OEM FEDERATION LAYER (PRESERVED RELATIONSHIPS)
               </div>
 
@@ -763,127 +840,121 @@ export const Screen30ConnectedEcosystem: React.FC = () => {
                   { title: 'Service & Dealer Network', sub: 'Screens 06–10 · Diagnostics & Booking', status: 'PLACEHOLDER' },
                   { title: 'Mobility, Sharing & Fleet', sub: 'Screens 21–29 · Digital Key & Fleet Ops', status: 'CONCEPT' },
                 ].map((node) => (
-                  <div
-                    key={node.title}
-                    className="p-3 rounded-lg bg-[#061822] border border-[#00F0FF]/28"
-                  >
+                  <SubCard key={node.title}>
                     <div className="flex items-center justify-between gap-1">
-                      <Network className="w-3.5 h-3.5 text-[#00F0FF]" />
-                      <span className="font-mono-num text-[9px] text-[#5EB8C4]">{node.status}</span>
+                      <Network className="w-3.5 h-3.5 text-alumni-cyan" />
+                      <StatusLabel tone="muted">{node.status}</StatusLabel>
                     </div>
-                    <div className="font-display text-xs font-bold text-[#E6FEFF] mt-1.5">{node.title}</div>
-                    <div className="text-[11px] text-[#75CBD6] mt-0.5">{node.sub}</div>
-                  </div>
+                    <div className="font-display text-xs font-bold text-alumni-text-strong mt-1.5">
+                      {node.title}
+                    </div>
+                    <div className="text-[11px] text-alumni-text-secondary mt-0.5">{node.sub}</div>
+                  </SubCard>
                 ))}
               </div>
             </div>
 
-            <div className="mt-3 p-3 rounded-lg bg-[#041016] border border-[#00F0FF]/35 text-center">
-              <div className="font-display text-xs font-bold text-[#00F0FF]">
+            <SubCard className="mt-3 border-alumni-cyan/35 text-center bg-alumni-rail">
+              <div className="font-display text-xs font-bold text-alumni-cyan">
                 ALUMNI OS AGNOSTIC CORE BUS
               </div>
-              <div className="text-[11px] text-[#8DE6F0] mt-0.5">
+              <div className="text-[11px] text-alumni-text mt-0.5">
                 Mediates OEM services, owner privacy policy, and interchangeable AI driver adapters without vendor lock-in.
               </div>
-            </div>
-          </div>
+            </SubCard>
+          </Panel>
         )}
 
-        {/* Right: Simulation-Specific Gateway, Road-Memory, Safety & Vehicle Adapter Diagram */}
-        <div
+        <Panel
+          as="div"
+          variant="subtle"
+          padding="md"
           className={`${
             view === 'COMBINED' ? 'col-span-12 lg:col-span-6' : 'col-span-12'
-          } p-3.5 rounded-xl bg-[#051218] border border-[#00F0FF]/35 flex flex-col justify-between`}
+          } border-alumni-cyan/35 flex flex-col justify-between`}
         >
           <div>
             <div className="flex items-center justify-between mb-3">
-              <div className="font-display text-xs font-bold text-[#00F0FF] tracking-wider">
+              <div className="font-display text-xs font-bold text-alumni-cyan tracking-wider">
                 MVP SIMULATION PIPELINE (SIMULATION ONLY)
               </div>
-              <span className="font-mono-num text-[10px] text-[#F59E0B]">NO PHYSICAL ECU</span>
+              <StatusLabel tone="caution">NO PHYSICAL ECU</StatusLabel>
             </div>
 
             <div className="space-y-2.5">
-              <div className="p-3 rounded-lg bg-[#071B26] border border-[#00F0FF]/40 flex items-center justify-between gap-3">
+              <SubCard className="flex items-center justify-between gap-3 border-alumni-cyan/38">
                 <div className="flex items-center gap-2.5">
-                  <Cpu className="w-5 h-5 text-[#00F0FF] shrink-0" />
+                  <Cpu className="w-5 h-5 text-alumni-cyan shrink-0" />
                   <div>
-                    <div className="font-display text-xs font-bold text-[#E6FEFF]">
+                    <div className="font-display text-xs font-bold text-alumni-text-strong">
                       AI Provider Gateway — Muse Ember
                     </div>
-                    <div className="text-[11px] text-[#83D9E3]">
+                    <div className="text-[11px] text-alumni-text-secondary">
                       Server-side `/api/muse/decide` · Constrained maneuver JSON · $10 budget limiter
                     </div>
                   </div>
                 </div>
-                <span className={`font-mono-num text-[10px] font-bold ${museConnected ? 'text-[#34D399]' : 'text-[#F59E0B]'}`}>
+                <StatusLabel tone={museConnected ? 'nominal' : 'caution'}>
                   {museConnected ? 'ONLINE' : 'FALLBACK'}
-                </span>
-              </div>
+                </StatusLabel>
+              </SubCard>
 
-              <div className="p-3 rounded-lg bg-[#071B26] border border-[#00F0FF]/35 flex items-center justify-between gap-3">
+              <SubCard className="flex items-center justify-between gap-3 border-alumni-cyan/34">
                 <div className="flex items-center gap-2.5">
-                  <Database className="w-5 h-5 text-[#00F0FF] shrink-0" />
+                  <Database className="w-5 h-5 text-alumni-cyan shrink-0" />
                   <div>
-                    <div className="font-display text-xs font-bold text-[#E6FEFF]">
+                    <div className="font-display text-xs font-bold text-alumni-text-strong">
                       Known-Road Memory Client
                     </div>
-                    <div className="text-[11px] text-[#83D9E3]">
+                    <div className="text-[11px] text-alumni-text-secondary">
                       {roadMemoryRecord.recordId} · Local SHA-256 hash & signed manifest + append-only ledger
                     </div>
                   </div>
                 </div>
-                <span className="font-mono-num text-[10px] font-bold text-[#34D399]">
+                <StatusLabel tone={roadMemoryRecord.verified ? 'nominal' : 'critical'}>
                   {roadMemoryRecord.verified ? 'VERIFIED' : 'FAIL'}
-                </span>
-              </div>
+                </StatusLabel>
+              </SubCard>
 
-              <div className="p-3 rounded-lg bg-[#071B26] border border-[#00F0FF]/35 flex items-center justify-between gap-3">
+              <SubCard className="flex items-center justify-between gap-3 border-alumni-cyan/34">
                 <div className="flex items-center gap-2.5">
-                  <ShieldCheck className="w-5 h-5 text-[#34D399] shrink-0" />
+                  <ShieldCheck className="w-5 h-5 text-alumni-nominal shrink-0" />
                   <div>
-                    <div className="font-display text-xs font-bold text-[#E6FEFF]">
+                    <div className="font-display text-xs font-bold text-alumni-text-strong">
                       Independent Safety Supervisor
                     </div>
-                    <div className="text-[11px] text-[#83D9E3]">
+                    <div className="text-[11px] text-alumni-text-secondary">
                       Rejects stale/unsafe commands · Enforces 6/8 camera quorum, TTC, lane clearance & safe stop
                     </div>
                   </div>
                 </div>
-                <span className="font-mono-num text-[10px] font-bold text-[#00F0FF]">
-                  {lastSafetyValidation.supervisorState}
-                </span>
-              </div>
+                <StatusLabel tone="cyan">{lastSafetyValidation.supervisorState}</StatusLabel>
+              </SubCard>
 
-              <div className="p-3 rounded-lg bg-[#071B26] border border-[#00F0FF]/35 flex items-center justify-between gap-3">
+              <SubCard className="flex items-center justify-between gap-3 border-alumni-cyan/34">
                 <div className="flex items-center gap-2.5">
-                  <Lock className="w-5 h-5 text-[#F59E0B] shrink-0" />
+                  <Lock className="w-5 h-5 text-alumni-caution shrink-0" />
                   <div>
-                    <div className="font-display text-xs font-bold text-[#E6FEFF]">
+                    <div className="font-display text-xs font-bold text-alumni-text-strong">
                       Simulated Vehicle Adapter ({vehicle.vehicleModel})
                     </div>
-                    <div className="text-[11px] text-[#83D9E3]">
+                    <div className="text-[11px] text-alumni-text-secondary">
                       Virtual 60fps Three.js controller · 8 virtual cameras · Strict isolation from physical Honda hardware
                     </div>
                   </div>
                 </div>
-                <span className="font-mono-num text-[10px] font-bold text-[#00F0FF]">
-                  {vehicle.vehicleId}
-                </span>
-              </div>
+                <StatusLabel tone="cyan">{vehicle.vehicleId}</StatusLabel>
+              </SubCard>
             </div>
           </div>
 
           <div className="mt-3 flex items-center justify-end gap-2">
-            <button
-              onClick={() => setActiveScreen(16)}
-              className="px-4 py-1.5 rounded-full bg-[#00F0FF] text-[#031015] font-display text-xs font-bold cursor-pointer"
-            >
+            <ActionButton variant="primary" size="sm" pill onClick={() => setActiveScreen(16)}>
               RETURN TO DRIVE READY › 16
-            </button>
+            </ActionButton>
           </div>
-        </div>
+        </Panel>
       </div>
-    </div>
+    </Panel>
   );
 };

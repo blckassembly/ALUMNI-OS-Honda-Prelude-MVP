@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { APIProvider } from '@vis.gl/react-google-maps';
 import { SimulationProvider, useSimulation } from './context/SimulationContext';
 import { AlumniShell } from './components/AlumniShell';
 import {
@@ -21,6 +22,8 @@ import {
   PlaceholderSupportingScreen,
   PreservedScreen01To05,
 } from './screens/SupportingScreens';
+
+const GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? '';
 
 const ScreenRouter: React.FC = () => {
   const { activeScreen, setActiveScreen, vehicle, setDriveMode } = useSimulation();
@@ -151,9 +154,45 @@ const ScreenRouter: React.FC = () => {
 };
 
 export default function App() {
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
   return (
-    <SimulationProvider>
-      <ScreenRouter />
-    </SimulationProvider>
+    <APIProvider
+      apiKey={GOOGLE_MAPS_API_KEY}
+      language="en"
+      region="US"
+      libraries={['marker', 'routes', 'geometry']}
+    >
+      <div className="h-screen w-screen flex flex-col overflow-hidden bg-alumni-canvas">
+        {gmpQuotaExceeded && (
+          <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm shrink-0">
+            <span>
+              Google Maps Platform quota reached. If you are the app owner, visit{' '}
+              <a
+                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-semibold text-amber-950 hover:text-amber-800"
+              >
+                maps developer site
+              </a>{' '}
+              for instructions to update your account.
+            </span>
+          </div>
+        )}
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <SimulationProvider>
+            <ScreenRouter />
+          </SimulationProvider>
+        </div>
+      </div>
+    </APIProvider>
   );
 }
+

@@ -9,33 +9,13 @@ import {
 } from 'lucide-react';
 import { useSimulation } from '../context/SimulationContext';
 import { getScreenMeta } from '../data/screensMeta';
-
-function SectionCard({
-  title,
-  tag,
-  children,
-}: {
-  title: string;
-  tag?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="alumni-panel p-4 flex flex-col justify-between min-h-0">
-      <div>
-        <div className="flex items-center justify-between gap-2 pb-2 mb-3 border-b border-[#00F0FF]/20">
-          <div>
-            <h2 className="font-display text-xs font-bold tracking-[0.14em] text-[#00F0FF] uppercase">
-              {title}
-            </h2>
-            <div className="w-8 h-[2px] bg-[#00F0FF] mt-1" />
-          </div>
-          {tag && <span className="font-mono-num text-[10px] text-[#58B0BC]">{tag}</span>}
-        </div>
-        {children}
-      </div>
-    </section>
-  );
-}
+import {
+  ActionButton,
+  Panel,
+  PanelHeader,
+  StatusLabel,
+  SubCard,
+} from '../design-system';
 
 /* =========================================================================
    SCREENS 01–05 — PRESERVED NAVIGATION DESTINATIONS (DO NOT INVENT LAYOUTS)
@@ -45,37 +25,28 @@ export const PreservedScreen01To05: React.FC = () => {
   const code = String(activeScreen).padStart(2, '0');
 
   return (
-    <div className="alumni-panel p-6 h-full flex flex-col items-center justify-center text-center">
-      <div className="font-mono-num text-xs tracking-[0.2em] text-[#55AAB6] mb-2">
+    <Panel padding="lg" className="p-6 h-full flex flex-col items-center justify-center text-center">
+      <div className="font-mono-num text-xs tracking-[0.2em] text-alumni-text-muted mb-2">
         PRESERVED NAVIGATION DESTINATION · SCREEN {code}
       </div>
-      <h2 className="font-display text-2xl font-bold text-[#00F0FF] max-w-xl">
+      <h2 className="font-display text-2xl font-bold text-alumni-cyan max-w-xl">
         Screens 01–05 Reserved Outside Reference PDF (06–30)
       </h2>
-      <p className="text-sm text-[#89DCE6] max-w-xl mt-2.5 leading-relaxed">
+      <p className="text-sm text-alumni-text max-w-xl mt-2.5 leading-relaxed">
         Per ALUMNI OS MVP PRD v0.4 Section A, navigation destinations for Screens 01–05 are preserved without inventing unreferenced layouts. Your active Honda Prelude simulation ({scenarioDef.code} · {simStatus} · {Math.round(vehicle.speedMph)} MPH) continues running cleanly in the background.
       </p>
       <div className="flex flex-wrap items-center justify-center gap-3 mt-6">
-        <button
-          onClick={() => setActiveScreen(16)}
-          className="px-5 py-2 rounded-full bg-[#00F0FF] hover:bg-[#5CF6FF] text-[#031015] font-display text-xs font-bold tracking-wider cursor-pointer"
-        >
+        <ActionButton variant="primary" size="md" pill onClick={() => setActiveScreen(16)}>
           ENTER DRIVE READY › 16
-        </button>
-        <button
-          onClick={() => setActiveScreen(6)}
-          className="px-5 py-2 rounded-full border border-[#00F0FF]/45 text-[#9BE8F0] hover:border-[#00F0FF] font-display text-xs font-bold tracking-wider cursor-pointer"
-        >
+        </ActionButton>
+        <ActionButton variant="secondary" size="md" pill onClick={() => setActiveScreen(6)}>
           OPEN SERVICE STATUS › 06
-        </button>
-        <button
-          onClick={() => setActiveScreen(30)}
-          className="px-5 py-2 rounded-full border border-[#00F0FF]/30 text-[#7AD5E0] hover:border-[#00F0FF] font-display text-xs font-bold tracking-wider cursor-pointer"
-        >
+        </ActionButton>
+        <ActionButton variant="ghost" size="md" pill onClick={() => setActiveScreen(30)}>
           CONNECTED ECOSYSTEM › 30
-        </button>
+        </ActionButton>
       </div>
-    </div>
+    </Panel>
   );
 };
 
@@ -98,183 +69,203 @@ export const IdentityAndAccessScreens: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-3.5 h-full">
-      {/* Clickable Concept Flow Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 alumni-panel-subtle px-3.5 py-2 shrink-0">
+      <Panel
+        as="div"
+        variant="subtle"
+        padding="none"
+        className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 shrink-0"
+      >
         <div className="flex items-center gap-1.5 flex-wrap">
           {flowSteps.map((s) => (
-            <button
+            <ActionButton
               key={s.num}
+              size="xs"
+              active={activeScreen === s.num}
               onClick={() => setActiveScreen(s.num)}
-              className={`px-3 py-1 rounded text-[11px] font-display font-bold border cursor-pointer ${
-                activeScreen === s.num
-                  ? 'bg-[#00F0FF] text-[#031015] border-[#00F0FF]'
-                  : 'border-[#00F0FF]/25 text-[#7FD7E2] hover:border-[#00F0FF]'
-              }`}
             >
               {s.label}
-            </button>
+            </ActionButton>
           ))}
         </div>
-        <span className="font-mono-num text-[10px] text-[#F59E0B]">
+        <StatusLabel tone="caution">
           CLICKABLE CONCEPT ONLY · NO PRODUCTION KEYLESS / SECURITY CLAIMS
-        </span>
-      </div>
+        </StatusLabel>
+      </Panel>
 
       <div className="grid grid-cols-12 gap-4 flex-1 min-h-0">
         <div className="col-span-12 lg:col-span-7 flex flex-col">
           {activeScreen === 21 && (
-            <SectionCard title="OWNER IDENTITY PROFILE" tag="CONCEPT FLOW">
+            <Panel padding="lg" className="flex-1">
+              <PanelHeader
+                title="OWNER IDENTITY PROFILE"
+                right={<StatusLabel tone="muted">CONCEPT FLOW</StatusLabel>}
+              />
               <div className="space-y-2.5 text-xs">
-                <div className="p-3 rounded-lg bg-[#06141C] border border-[#00F0FF]/22 flex items-center justify-between">
+                <SubCard className="flex items-center justify-between">
                   <div>
-                    <div className="font-display font-bold text-[#E6FEFF]">Primary Driver Profile</div>
-                    <div className="text-[#69C0CC] mt-0.5">ALUMNI ID · Honda Prelude Virtual Owner</div>
+                    <div className="font-display font-bold text-alumni-text-strong">Primary Driver Profile</div>
+                    <div className="text-alumni-text-muted mt-0.5">ALUMNI ID · Honda Prelude Virtual Owner</div>
                   </div>
-                  <span className="font-mono-num text-[#00F0FF]">CONCEPT ACTIVE</span>
-                </div>
-                <div className="p-3 rounded-lg bg-[#06141C] border border-[#00F0FF]/22 flex items-center justify-between">
+                  <StatusLabel tone="cyan">CONCEPT ACTIVE</StatusLabel>
+                </SubCard>
+                <SubCard className="flex items-center justify-between">
                   <div>
-                    <div className="font-display font-bold text-[#E6FEFF]">Biometric Enrollment</div>
-                    <div className="text-[#69C0CC] mt-0.5">Demonstrative step linked to Screen 22</div>
+                    <div className="font-display font-bold text-alumni-text-strong">Biometric Enrollment</div>
+                    <div className="text-alumni-text-muted mt-0.5">Demonstrative step linked to Screen 22</div>
                   </div>
-                  <button
-                    onClick={() => setActiveScreen(22)}
-                    className="px-3 py-1 rounded bg-[#00F0FF] text-[#031015] font-display text-[11px] font-bold cursor-pointer"
-                  >
+                  <ActionButton variant="primary" size="xs" onClick={() => setActiveScreen(22)}>
                     CONFIGURE › 22
-                  </button>
-                </div>
+                  </ActionButton>
+                </SubCard>
               </div>
-            </SectionCard>
+            </Panel>
           )}
 
           {activeScreen === 22 && (
-            <SectionCard title="BIOMETRIC ENROLLMENT CONCEPT" tag="CONCEPT FLOW">
-              <div className="p-4 rounded-lg bg-[#06141C] border border-[#00F0FF]/25 text-center">
-                <Fingerprint className="w-10 h-10 text-[#00F0FF] mx-auto mb-2" />
-                <div className="font-display text-sm font-bold text-[#E6FEFF]">
+            <Panel padding="lg" className="flex-1">
+              <PanelHeader
+                title="BIOMETRIC ENROLLMENT CONCEPT"
+                right={<StatusLabel tone="muted">CONCEPT FLOW</StatusLabel>}
+              />
+              <SubCard className="p-4 text-center">
+                <Fingerprint className="w-10 h-10 text-alumni-cyan mx-auto mb-2" />
+                <div className="font-display text-sm font-bold text-alumni-text-strong">
                   {biometricStep === 'ENROLLED'
                     ? 'Demonstrative Biometric Token Recorded (Local UI Only)'
                     : 'Preview Biometric Verification Flow'}
                 </div>
-                <p className="text-xs text-[#79D0DC] mt-1 max-w-md mx-auto">
+                <p className="text-xs text-alumni-text-secondary mt-1 max-w-md mx-auto">
                   No real biometric data is captured or stored. Click below to step through the UI concept toward Vehicle Access.
                 </p>
                 <div className="flex justify-center gap-2 mt-4">
-                  <button
+                  <ActionButton
+                    variant="primary"
+                    size="sm"
                     onClick={() => setBiometricStep(biometricStep === 'IDLE' ? 'ENROLLED' : 'IDLE')}
-                    className="px-4 py-1.5 rounded bg-[#00F0FF] text-[#031015] font-display text-xs font-bold cursor-pointer"
                   >
                     {biometricStep === 'ENROLLED' ? 'RESET CONCEPT' : 'SIMULATE ENROLLMENT'}
-                  </button>
-                  <button
-                    onClick={() => setActiveScreen(23)}
-                    className="px-4 py-1.5 rounded border border-[#00F0FF]/45 text-[#9BE8F0] font-display text-xs font-bold cursor-pointer"
-                  >
+                  </ActionButton>
+                  <ActionButton variant="secondary" size="sm" onClick={() => setActiveScreen(23)}>
                     CONTINUE TO ACCESS › 23
-                  </button>
+                  </ActionButton>
                 </div>
-              </div>
-            </SectionCard>
+              </SubCard>
+            </Panel>
           )}
 
           {activeScreen === 23 && (
-            <SectionCard title="VEHICLE ACCESS CONTROL" tag="CONCEPT FLOW">
+            <Panel padding="lg" className="flex-1">
+              <PanelHeader
+                title="VEHICLE ACCESS CONTROL"
+                right={<StatusLabel tone="muted">CONCEPT FLOW</StatusLabel>}
+              />
               <div className="space-y-2.5 text-xs">
-                <div className="p-3 rounded-lg bg-[#06141C] border border-[#00F0FF]/22 flex items-center justify-between">
+                <SubCard className="flex items-center justify-between">
                   <div>
-                    <div className="font-display font-bold text-[#E6FEFF]">Virtual Door & Cabin Lock State</div>
-                    <div className="text-[#69C0CC]">Demonstrative status — not connected to physical vehicle actuators</div>
+                    <div className="font-display font-bold text-alumni-text-strong">
+                      Virtual Door & Cabin Lock State
+                    </div>
+                    <div className="text-alumni-text-muted">
+                      Demonstrative status — not connected to physical vehicle actuators
+                    </div>
                   </div>
-                  <span className="font-mono-num text-[#34D399]">SIMULATED UNLOCKED</span>
-                </div>
+                  <StatusLabel tone="nominal">SIMULATED UNLOCKED</StatusLabel>
+                </SubCard>
                 <div className="flex gap-2 pt-2">
-                  <button
-                    onClick={() => setActiveScreen(24)}
-                    className="px-4 py-1.5 rounded bg-[#00F0FF] text-[#031015] font-display text-xs font-bold cursor-pointer"
-                  >
+                  <ActionButton variant="primary" size="sm" onClick={() => setActiveScreen(24)}>
                     MANAGE DIGITAL KEY › 24
-                  </button>
-                  <button
-                    onClick={() => setActiveScreen(25)}
-                    className="px-4 py-1.5 rounded border border-[#00F0FF]/40 text-[#9BE8F0] font-display text-xs font-bold cursor-pointer"
-                  >
+                  </ActionButton>
+                  <ActionButton variant="secondary" size="sm" onClick={() => setActiveScreen(25)}>
                     GUEST ACCESS › 25
-                  </button>
+                  </ActionButton>
                 </div>
               </div>
-            </SectionCard>
+            </Panel>
           )}
 
           {activeScreen === 24 && (
-            <SectionCard title="DIGITAL KEY PROVISIONING" tag="CONCEPT FLOW">
-              <div className="p-4 rounded-lg bg-[#06141C] border border-[#00F0FF]/25">
+            <Panel padding="lg" className="flex-1">
+              <PanelHeader
+                title="DIGITAL KEY PROVISIONING"
+                right={<StatusLabel tone="muted">CONCEPT FLOW</StatusLabel>}
+              />
+              <SubCard className="p-4">
                 <div className="flex items-center gap-2.5">
-                  <KeyRound className="w-6 h-6 text-[#00F0FF]" />
+                  <KeyRound className="w-6 h-6 text-alumni-cyan" />
                   <div>
-                    <div className="font-display text-sm font-bold text-[#E6FEFF]">
+                    <div className="font-display text-sm font-bold text-alumni-text-strong">
                       Honda Prelude Virtual Key Concept
                     </div>
-                    <div className="text-xs text-[#79D0DC]">
+                    <div className="text-xs text-alumni-text-secondary">
                       Status: {keyIssued ? 'Concept Key Active in UI' : 'Ready to Preview'}
                     </div>
                   </div>
                 </div>
-                <button
+                <ActionButton
+                  variant="primary"
+                  size="sm"
+                  className="mt-4"
                   onClick={() => setKeyIssued((v) => !v)}
-                  className="mt-4 px-4 py-1.5 rounded bg-[#00F0FF] text-[#031015] font-display text-xs font-bold cursor-pointer"
                 >
                   {keyIssued ? 'REVOKE CONCEPT KEY' : 'ISSUE CONCEPT KEY'}
-                </button>
-              </div>
-            </SectionCard>
+                </ActionButton>
+              </SubCard>
+            </Panel>
           )}
 
           {activeScreen === 25 && (
-            <SectionCard title="GUEST ACCESS PASS" tag="CONCEPT FLOW">
-              <div className="p-4 rounded-lg bg-[#06141C] border border-[#00F0FF]/25">
+            <Panel padding="lg" className="flex-1">
+              <PanelHeader
+                title="GUEST ACCESS PASS"
+                right={<StatusLabel tone="muted">CONCEPT FLOW</StatusLabel>}
+              />
+              <SubCard className="p-4">
                 <div className="flex items-center gap-2.5">
-                  <UserPlus className="w-6 h-6 text-[#00F0FF]" />
+                  <UserPlus className="w-6 h-6 text-alumni-cyan" />
                   <div>
-                    <div className="font-display text-sm font-bold text-[#E6FEFF]">
+                    <div className="font-display text-sm font-bold text-alumni-text-strong">
                       Temporary Guest Driver Concept
                     </div>
-                    <div className="text-xs text-[#79D0DC]">
+                    <div className="text-xs text-alumni-text-secondary">
                       {guestInvited
                         ? 'Concept guest invite queued (Speed limit & geofence preview only).'
                         : 'Configure time-boxed guest access concept for demonstration.'}
                     </div>
                   </div>
                 </div>
-                <button
+                <ActionButton
+                  variant="primary"
+                  size="sm"
+                  className="mt-4"
                   onClick={() => setGuestInvited((v) => !v)}
-                  className="mt-4 px-4 py-1.5 rounded bg-[#00F0FF] text-[#031015] font-display text-xs font-bold cursor-pointer"
                 >
                   {guestInvited ? 'CLEAR CONCEPT INVITE' : 'CREATE CONCEPT GUEST PASS'}
-                </button>
-              </div>
-            </SectionCard>
+                </ActionButton>
+              </SubCard>
+            </Panel>
           )}
         </div>
 
-        <div className="col-span-12 lg:col-span-5 flex flex-col">
-          <SectionCard title="SECURITY SCOPE BOUNDARY" tag="MVP v0.4">
-            <div className="space-y-3 text-xs text-[#8ADCE6]">
-              <div className="flex items-start gap-2.5 p-3 rounded-lg bg-[#06141C] border border-[#00F0FF]/20">
-                <Shield className="w-4 h-4 text-[#F59E0B] shrink-0 mt-0.5" />
-                <div>
-                  Screens 21–25 preserve the ALUMNI OS Identity & Access UX flow as interactive concepts. They do not implement production cryptographic keyless entry, UWB/BLE vehicle unlocking, or hardware enclave attestation.
-                </div>
+        <Panel as="aside" padding="lg" className="col-span-12 lg:col-span-5 flex flex-col">
+          <PanelHeader
+            title="SECURITY SCOPE BOUNDARY"
+            right={<StatusLabel tone="muted">MVP v0.4</StatusLabel>}
+          />
+          <div className="space-y-3 text-xs text-alumni-text-secondary">
+            <SubCard className="flex items-start gap-2.5">
+              <Shield className="w-4 h-4 text-alumni-caution shrink-0 mt-0.5" />
+              <div>
+                Screens 21–25 preserve the ALUMNI OS Identity & Access UX flow as interactive concepts. They do not implement production cryptographic keyless entry, UWB/BLE vehicle unlocking, or hardware enclave attestation.
               </div>
-              <div className="flex items-start gap-2.5 p-3 rounded-lg bg-[#06141C] border border-[#00F0FF]/20">
-                <CheckCircle2 className="w-4 h-4 text-[#00F0FF] shrink-0 mt-0.5" />
-                <div>
-                  Navigating through Identity & Access preserves the active 3D Honda Prelude driving simulation state without interruption.
-                </div>
+            </SubCard>
+            <SubCard className="flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-alumni-cyan shrink-0 mt-0.5" />
+              <div>
+                Navigating through Identity & Access preserves the active 3D Honda Prelude driving simulation state without interruption.
               </div>
-            </div>
-          </SectionCard>
-        </div>
+            </SubCard>
+          </div>
+        </Panel>
       </div>
     </div>
   );
@@ -393,47 +384,45 @@ export const PlaceholderSupportingScreen: React.FC = () => {
 
   return (
     <div className="grid grid-cols-12 gap-4 h-full">
-      <div className="col-span-12 lg:col-span-7 flex flex-col">
-        <SectionCard title={spec.leftTitle} tag="DEMO PLACEHOLDER">
-          <div className="space-y-2">
-            {spec.rows.map((r) => (
-              <div
-                key={r.label}
-                className="flex items-center justify-between gap-3 py-2.5 px-3 rounded-lg bg-[#06141C] border border-[#00F0FF]/18 text-xs"
-              >
-                <span className="text-[#78CED9]">{r.label}</span>
-                <span className="font-mono-num text-[#00F0FF]">{r.value}</span>
-              </div>
-            ))}
-          </div>
-        </SectionCard>
-      </div>
+      <Panel padding="lg" className="col-span-12 lg:col-span-7 flex flex-col">
+        <PanelHeader
+          title={spec.leftTitle}
+          right={<StatusLabel tone="muted">DEMO PLACEHOLDER</StatusLabel>}
+        />
+        <div className="space-y-2">
+          {spec.rows.map((r) => (
+            <SubCard
+              key={r.label}
+              className="flex items-center justify-between gap-3 py-2.5 px-3 text-xs"
+            >
+              <span className="text-alumni-text-secondary">{r.label}</span>
+              <span className="font-mono-num text-alumni-cyan">{r.value}</span>
+            </SubCard>
+          ))}
+        </div>
+      </Panel>
 
-      <div className="col-span-12 lg:col-span-5 flex flex-col">
-        <SectionCard title={spec.rightTitle} tag={`SCREEN ${meta.code}`}>
-          <div className="p-3.5 rounded-lg bg-[#06141C] border border-[#00F0FF]/22 text-xs text-[#8ADCE6] leading-relaxed">
-            <div className="flex items-center gap-2 font-display font-bold text-[#00F0FF] mb-1.5">
-              <Wrench className="w-4 h-4" />
-              PRESERVED ALUMNI OS LAYOUT
-            </div>
-            {spec.note}
+      <Panel as="aside" padding="lg" className="col-span-12 lg:col-span-5 flex flex-col">
+        <PanelHeader
+          title={spec.rightTitle}
+          right={<StatusLabel tone="muted">SCREEN {meta.code}</StatusLabel>}
+        />
+        <SubCard className="p-3.5 text-xs text-alumni-text-secondary leading-relaxed">
+          <div className="flex items-center gap-2 font-display font-bold text-alumni-cyan mb-1.5">
+            <Wrench className="w-4 h-4" />
+            PRESERVED ALUMNI OS LAYOUT
           </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button
-              onClick={() => setActiveScreen(16)}
-              className="px-4 py-1.5 rounded-full bg-[#00F0FF] text-[#031015] font-display text-xs font-bold cursor-pointer"
-            >
-              JUMP TO LIVE SIMULATION › 16
-            </button>
-            <button
-              onClick={() => setActiveScreen(meta.nextScreen)}
-              className="px-4 py-1.5 rounded-full border border-[#00F0FF]/40 text-[#9BE8F0] font-display text-xs font-bold cursor-pointer"
-            >
-              NEXT › {String(meta.nextScreen).padStart(2, '0')}
-            </button>
-          </div>
-        </SectionCard>
-      </div>
+          {spec.note}
+        </SubCard>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <ActionButton variant="primary" size="sm" pill onClick={() => setActiveScreen(16)}>
+            JUMP TO LIVE SIMULATION › 16
+          </ActionButton>
+          <ActionButton variant="secondary" size="sm" pill onClick={() => setActiveScreen(meta.nextScreen)}>
+            NEXT › {String(meta.nextScreen).padStart(2, '0')}
+          </ActionButton>
+        </div>
+      </Panel>
     </div>
   );
 };

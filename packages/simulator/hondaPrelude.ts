@@ -26,87 +26,87 @@ export function buildHondaPreludeModel(contactShadowTex: THREE.Texture): HondaPr
   const root = new THREE.Group();
   root.name = 'HondaPreludeHero';
 
-  // Materials with varied roughness/metalness across adjacent parts
+  // Materials calibrated for minimalist light-gray / white clay semantic scene
   const bodyPaintMat = new THREE.MeshPhysicalMaterial({
-    color: 0xd9e8f2, // Honda Lunar Silver / Cyber Pearl
-    metalness: 0.72,
-    roughness: 0.2,
-    clearcoat: 0.92,
-    clearcoatRoughness: 0.1,
+    color: 0xe8edf3, // Crisp Pearl Silver-White Honda Prelude
+    metalness: 0.42,
+    roughness: 0.24,
+    clearcoat: 0.88,
+    clearcoatRoughness: 0.12,
   });
 
   const darkCarbonTrimMat = new THREE.MeshStandardMaterial({
-    color: 0x11171f,
-    metalness: 0.2,
+    color: 0x374151,
+    metalness: 0.15,
     roughness: 0.78,
   });
 
   const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0x0a1924,
-    metalness: 0.15,
-    roughness: 0.08,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
+    color: 0x1f2937,
+    metalness: 0.12,
+    roughness: 0.1,
+    clearcoat: 0.95,
+    clearcoatRoughness: 0.08,
   });
 
   const alloyMat = new THREE.MeshStandardMaterial({
-    color: 0xcbd5e1,
-    metalness: 0.9,
-    roughness: 0.18,
+    color: 0x9ca3af,
+    metalness: 0.65,
+    roughness: 0.28,
   });
 
   const tireMat = new THREE.MeshStandardMaterial({
-    color: 0x14171c,
+    color: 0x262b33,
     metalness: 0.05,
     roughness: 0.9,
   });
 
   const headlightMat = new THREE.MeshStandardMaterial({
-    color: 0xe0fbff,
-    emissive: 0x7ef6ff,
-    emissiveIntensity: 2.2,
+    color: 0xffffff,
+    emissive: 0xeff6ff,
+    emissiveIntensity: 0.9,
     roughness: 0.15,
     metalness: 0.1,
   });
 
   const brakeLightMaterial = new THREE.MeshStandardMaterial({
-    color: 0x7f1d1d,
-    emissive: 0xff1e2d,
-    emissiveIntensity: 0.85,
-    roughness: 0.2,
+    color: 0xb91c1c,
+    emissive: 0xef4444,
+    emissiveIntensity: 0.45,
+    roughness: 0.24,
     metalness: 0.1,
   });
 
   const leftIndicatorMaterial = new THREE.MeshStandardMaterial({
-    color: 0x451a03,
+    color: 0x92400e,
     emissive: 0xf59e0b,
-    emissiveIntensity: 0.05,
+    emissiveIntensity: 0.04,
     roughness: 0.25,
   });
 
   const rightIndicatorMaterial = new THREE.MeshStandardMaterial({
-    color: 0x451a03,
+    color: 0x92400e,
     emissive: 0xf59e0b,
-    emissiveIntensity: 0.05,
+    emissiveIntensity: 0.04,
     roughness: 0.25,
   });
 
   const sensorRingMaterial = new THREE.MeshStandardMaterial({
-    color: 0x00f0ff,
-    emissive: 0x00f0ff,
-    emissiveIntensity: 1.2,
-    roughness: 0.25,
-    metalness: 0.4,
+    color: 0x2563eb,
+    emissive: 0x2563eb,
+    emissiveIntensity: 0.75,
+    roughness: 0.3,
+    metalness: 0.2,
   });
 
-  // 1. Soft radial contact shadow flush on road (y = 0.025 prevents Z-fighting)
+  // 1. Soft radial contact shadow flush on bright road (y = 0.025 prevents Z-fighting)
   const shadowPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.65, 5.25),
+    new THREE.PlaneGeometry(2.7, 5.3),
     new THREE.MeshBasicMaterial({
       map: contactShadowTex,
       transparent: true,
       depthWrite: false,
-      opacity: 0.72,
+      opacity: 0.85,
     })
   );
   shadowPlane.rotation.x = -Math.PI / 2;

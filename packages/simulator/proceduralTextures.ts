@@ -2,126 +2,108 @@ import * as THREE from 'three';
 
 export interface ProceduralTexturePack {
   asphaltSF: THREE.CanvasTexture;
-  asphaltNYC: THREE.CanvasTexture;
-  buildingGlass: THREE.CanvasTexture;
-  buildingArtDeco: THREE.CanvasTexture;
+  trajectoryChevron: THREE.CanvasTexture;
   contactShadow: THREE.CanvasTexture;
   chevronSign: THREE.CanvasTexture;
   dispose: () => void;
 }
 
-function createAsphaltTexture(maxAnisotropy: number, isUrban: boolean): THREE.CanvasTexture {
+/**
+ * Minimalist clay-like off-white / light-gray semantic road surface
+ * with crisp neutral gray dashed lane lines and subtle yellow left median boundary.
+ */
+function createSemanticRoadTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
-  // Base dark asphalt
-  ctx.fillStyle = isUrban ? '#1b222a' : '#202830';
+  // Clean off-white / light-gray semantic asphalt
+  ctx.fillStyle = '#f7f8fa';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle aggregate grain
-  for (let i = 0; i < 4200; i++) {
-    const x = (i * 73) % 512;
-    const y = (i * 197 + Math.floor(i / 7) * 13) % 512;
-    const shade = 24 + ((i * 29) % 24);
-    ctx.fillStyle = `rgb(${shade}, ${shade + 4}, ${shade + 8})`;
-    ctx.fillRect(x, y, 2, 2);
-  }
+  // Very subtle light-gray lane surface shading so lanes read cleanly in clay rendering
+  ctx.fillStyle = '#f1f3f6';
+  ctx.fillRect(18, 0, 224, 512);
+  ctx.fillStyle = '#f9fafb';
+  ctx.fillRect(268, 0, 226, 512);
 
-  // Subtle tire wear tracks on forward lanes (right half of 4-lane road)
-  ctx.fillStyle = 'rgba(10, 14, 18, 0.24)';
-  ctx.fillRect(285, 0, 74, 512);
-  ctx.fillRect(395, 0, 74, 512);
-  ctx.fillRect(42, 0, 74, 512);
-  ctx.fillRect(152, 0, 74, 512);
+  // Subtle solid outer shoulder lines (clean neutral gray)
+  ctx.fillStyle = '#d1d5db';
+  ctx.fillRect(14, 0, 5, 512);
+  ctx.fillRect(492, 0, 5, 512);
 
-  // Outer solid white edge lines
-  ctx.fillStyle = '#d4e2ec';
-  ctx.fillRect(14, 0, 6, 512);
-  ctx.fillRect(492, 0, 6, 512);
-
-  // Double yellow median line down center
+  // Clean yellow left highway boundary / median line (matching semantic FSD visualization)
   ctx.fillStyle = '#eab308';
-  ctx.fillRect(247, 0, 6, 512);
-  ctx.fillRect(259, 0, 6, 512);
+  ctx.fillRect(250, 0, 5, 512);
+  ctx.fillRect(260, 0, 5, 512);
 
-  // Dashed white lane dividers (left opposing pair & right forward pair)
-  ctx.fillStyle = '#e2eef7';
-  for (let y = 16; y < 512; y += 96) {
-    ctx.fillRect(131, y, 5, 48);
-    ctx.fillRect(376, y, 5, 48);
+  // Crisp light-gray dashed lane dividers
+  ctx.fillStyle = '#bfc7d3';
+  for (let y = 18; y < 512; y += 92) {
+    ctx.fillRect(131, y, 5, 44);
+    ctx.fillRect(378, y, 5, 44);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, isUrban ? 80 : 110);
+  tex.repeat.set(1, 145);
   tex.anisotropy = maxAnisotropy;
   return tex;
 }
 
-function createBuildingTexture(maxAnisotropy: number, style: 'glass' | 'artdeco'): THREE.CanvasTexture {
+/**
+ * Navigation blue predicted driving trajectory ribbon with subtle forward chevrons.
+ */
+function createTrajectoryChevronTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
-  canvas.height = 512;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
-  if (style === 'glass') {
-    ctx.fillStyle = '#142230';
-    ctx.fillRect(0, 0, 256, 512);
-  } else {
-    ctx.fillStyle = '#2a2d36';
-    ctx.fillRect(0, 0, 256, 512);
-  }
+  // Crisp navigation blue base
+  ctx.fillStyle = '#3b82f6';
+  ctx.fillRect(0, 0, 256, 256);
 
-  const cols = style === 'glass' ? 8 : 6;
-  const rows = 20;
-  const padX = style === 'glass' ? 5 : 9;
-  const padY = 6;
-  const cellW = 256 / cols;
-  const cellH = 512 / rows;
+  // Subtle side edge highlight lines
+  ctx.fillStyle = '#2563eb';
+  ctx.fillRect(0, 0, 12, 256);
+  ctx.fillRect(244, 0, 12, 256);
 
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const hash = ((r * 37 + c * 17) ^ (r * 13)) % 19;
-      let fill = style === 'glass' ? '#1c3447' : '#1b2029';
-      if (hash < 4) {
-        fill = '#7dd3fc'; // cool cyan-lit office
-      } else if (hash < 7) {
-        fill = '#fde68a'; // warm interior office
-      } else if (hash < 10) {
-        fill = '#38546b'; // twilight sky reflection
-      }
-      ctx.fillStyle = fill;
-      ctx.fillRect(c * cellW + padX * 0.5, r * cellH + padY * 0.5, cellW - padX, cellH - padY);
-    }
-  }
-
-  // Horizontal architectural spandrel bands
-  ctx.fillStyle = style === 'glass' ? 'rgba(9, 17, 25, 0.7)' : 'rgba(56, 61, 74, 0.8)';
-  for (let r = 0; r < rows; r += 4) {
-    ctx.fillRect(0, r * cellH, 256, 4);
+  // Soft forward-pointing chevrons
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+  ctx.lineWidth = 14;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const yOffset of [74, 202]) {
+    ctx.beginPath();
+    ctx.moveTo(52, yOffset + 34);
+    ctx.lineTo(128, yOffset - 22);
+    ctx.lineTo(204, yOffset + 34);
+    ctx.stroke();
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 12);
   tex.anisotropy = maxAnisotropy;
   return tex;
 }
 
+/** Soft ambient occlusion contact shadow calibrated for bright clay surfaces */
 function createContactShadowTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createRadialGradient(64, 64, 10, 64, 64, 60);
-  grad.addColorStop(0, 'rgba(0, 0, 0, 0.62)');
-  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.30)');
-  grad.addColorStop(1, 'rgba(0, 0, 0, 0.0)');
+  const grad = ctx.createRadialGradient(64, 64, 12, 64, 64, 60);
+  grad.addColorStop(0, 'rgba(17, 24, 39, 0.36)');
+  grad.addColorStop(0.55, 'rgba(17, 24, 39, 0.16)');
+  grad.addColorStop(1, 'rgba(17, 24, 39, 0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);
   const tex = new THREE.CanvasTexture(canvas);
@@ -134,14 +116,14 @@ function createChevronSignTexture(maxAnisotropy: number): THREE.CanvasTexture {
   canvas.width = 256;
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#111827';
+  ctx.fillStyle = '#374151';
   ctx.fillRect(0, 0, 256, 128);
-  ctx.strokeStyle = '#f59e0b';
+  ctx.strokeStyle = '#ea580c';
   ctx.lineWidth = 6;
   ctx.strokeRect(4, 4, 248, 120);
 
-  // Left-pointing amber chevrons (merge left around bridge hazard)
-  ctx.fillStyle = '#fbbf24';
+  // Left-pointing safety-orange merge chevrons
+  ctx.fillStyle = '#fb923c';
   for (let i = 0; i < 3; i++) {
     const x = 68 + i * 56;
     ctx.beginPath();
@@ -162,25 +144,19 @@ function createChevronSignTexture(maxAnisotropy: number): THREE.CanvasTexture {
 }
 
 export function createProceduralTexturePack(maxAnisotropy: number): ProceduralTexturePack {
-  const asphaltSF = createAsphaltTexture(maxAnisotropy, false);
-  const asphaltNYC = createAsphaltTexture(maxAnisotropy, true);
-  const buildingGlass = createBuildingTexture(maxAnisotropy, 'glass');
-  const buildingArtDeco = createBuildingTexture(maxAnisotropy, 'artdeco');
+  const asphaltSF = createSemanticRoadTexture(maxAnisotropy);
+  const trajectoryChevron = createTrajectoryChevronTexture(maxAnisotropy);
   const contactShadow = createContactShadowTexture();
   const chevronSign = createChevronSignTexture(maxAnisotropy);
 
   return {
     asphaltSF,
-    asphaltNYC,
-    buildingGlass,
-    buildingArtDeco,
+    trajectoryChevron,
     contactShadow,
     chevronSign,
     dispose: () => {
       asphaltSF.dispose();
-      asphaltNYC.dispose();
-      buildingGlass.dispose();
-      buildingArtDeco.dispose();
+      trajectoryChevron.dispose();
       contactShadow.dispose();
       chevronSign.dispose();
     },

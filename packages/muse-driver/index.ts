@@ -3,7 +3,47 @@ import type { RoadMemoryRecord, ScenarioId } from '../road-memory';
 import type { MuseDecision } from '../safety';
 import type { VehicleTelemetryState } from '../vehicle-adapter';
 
-export type MuseAdapterMode = 'muse-ember-lite' | 'muse-ember-hydrogen' | 'local-deterministic';
+export type MuseAdapterMode =
+  | 'muse-ember-api'
+  | 'muse-ember-lite'
+  | 'muse-ember-hydrogen'
+  | 'local-deterministic';
+
+export interface MuseGatewayStatus {
+  ok: boolean;
+  service: string;
+  activeProvider: 'muse-external-api' | 'gemini-muse-gateway' | 'unconfigured';
+  externalMuseConfigured: boolean;
+  externalMuseHost: string | null;
+  externalMuseModel: string;
+  externalMuseConfigError: string | null;
+  geminiConfigured: boolean;
+  serverSpendUsd: number;
+  budgetCeilingUsd: number;
+  softCapUsd: number;
+  callCount: number;
+  lastProbe: {
+    ok: boolean;
+    provider: string;
+    modelUsed: string;
+    latencyMs: number;
+    maneuver?: string;
+    targetSpeedMph?: number;
+    timestampIso: string;
+    error?: string;
+  } | null;
+}
+
+export interface MuseProbeResult {
+  ok: boolean;
+  provider?: string;
+  decision?: MuseDecision;
+  latencyMs: number;
+  promptTokens?: number;
+  outputTokens?: number;
+  estimatedCostUsd?: number;
+  error?: string;
+}
 
 export interface StructuredSceneSnapshot {
   scenarioId: ScenarioId;
@@ -44,6 +84,7 @@ export interface StructuredSceneSnapshot {
 
 export interface MuseCallOutcome {
   decision: MuseDecision;
+  provider?: 'muse-external-api' | 'gemini-muse-gateway' | 'local-deterministic';
   latencyMs: number;
   promptTokens: number;
   outputTokens: number;
@@ -229,6 +270,64 @@ export function computeDeterministicDecision(
 }
 
 export class MuseDriverClient {
+  public async fetchGatewayStatus(): Promise<MuseGatewayStatus | null> {
+    try {
+      const res = await fetch('/api/muse/status');
+      if (!res.ok) return null;
+      return (await res.json()) as MuseGatewayStatus;
+    } catch {
+      return null;
+    }
+  }
+
+  public async probeGateway(adapterMode: MuseAdapterMode): Promise<MuseProbeResult> {
+    const t0 = performance.now();
+    if (adapterMode === 'local-deterministic') {
+      return {
+        ok: true,
+        provider: 'local-deterministic',
+        latencyMs: Math.max(4, Math.round(performance.now() - t0 + 5)),
+      };
+    }
+
+    try {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 9000);
+      const res = await fetch('/api/muse/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modelAdapter: adapterMode }),
+        signal: controller.signal,
+      });
+      window.clearTimeout(timeoutId);
+      const data = await res.json();
+      const latencyMs = data?.usage?.latencyMs ?? data?.latencyMs ?? Math.round(performance.now() - t0);
+      if (!res.ok || !data?.ok) {
+        return {
+          ok: false,
+          provider: data?.provider,
+          latencyMs,
+          error: data?.error || `Muse API probe failed (HTTP ${res.status})`,
+        };
+      }
+      return {
+        ok: true,
+        provider: data.provider,
+        decision: data.decision,
+        latencyMs,
+        promptTokens: data.usage?.promptTokens ?? 0,
+        outputTokens: data.usage?.outputTokens ?? 0,
+        estimatedCostUsd: data.usage?.estimatedCostUsd ?? 0,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        latencyMs: Math.round(performance.now() - t0),
+        error: err instanceof Error ? err.message : 'Network error probing Muse API gateway',
+      };
+    }
+  }
+
   public async requestDecision(params: {
     snapshot: StructuredSceneSnapshot;
     adapterMode: MuseAdapterMode;
@@ -247,6 +346,7 @@ export class MuseDriverClient {
           : 'Muse Local Deterministic';
       return {
         decision: computeDeterministicDecision(snapshot, reasonPrefix),
+        provider: 'local-deterministic',
         latencyMs: Math.max(6, Math.round(performance.now() - t0 + 8)),
         promptTokens: 0,
         outputTokens: 0,
@@ -258,7 +358,7 @@ export class MuseDriverClient {
 
     try {
       const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 5500);
+      const timeoutId = window.setTimeout(() => controller.abort(), 8500);
       const res = await fetch('/api/muse/decide', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -275,6 +375,7 @@ export class MuseDriverClient {
         const latencyMs = Math.round(performance.now() - t0);
         return {
           decision: computeDeterministicDecision(snapshot, 'Fallback after gateway error'),
+          provider: 'local-deterministic',
           latencyMs,
           promptTokens: 0,
           outputTokens: 0,
@@ -286,6 +387,7 @@ export class MuseDriverClient {
 
       return {
         decision: data.decision,
+        provider: data.provider ?? 'gemini-muse-gateway',
         latencyMs: data.usage?.latencyMs ?? Math.round(performance.now() - t0),
         promptTokens: data.usage?.promptTokens ?? 0,
         outputTokens: data.usage?.outputTokens ?? 0,
@@ -297,6 +399,7 @@ export class MuseDriverClient {
       const msg = err instanceof Error ? err.message : 'Network error contacting Muse Ember gateway';
       return {
         decision: computeDeterministicDecision(snapshot, 'Fallback after timeout/network error'),
+        provider: 'local-deterministic',
         latencyMs,
         promptTokens: 0,
         outputTokens: 0,

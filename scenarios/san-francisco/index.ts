@@ -18,6 +18,15 @@ export interface ScenarioIntersectionDef {
   cycleOffsetSec: number;
 }
 
+export interface ScenarioMapRouteConfig {
+  originQuery: string;
+  destinationQuery: string;
+  initialCenter: { lat: number; lng: number };
+  birdEyeZoom: number;
+  overviewZoom: number;
+  initialHeadingDeg: number;
+}
+
 export interface ScenarioDefinition {
   id: ScenarioId;
   code: string;
@@ -36,40 +45,51 @@ export interface ScenarioDefinition {
   conflictName: string;
   conflictDescription: string;
   conflictTriggerZ: number;
+  mapRouteConfig: ScenarioMapRouteConfig;
   intersections: ScenarioIntersectionDef[];
   initialTraffic: ScenarioTrafficSeed[];
 }
 
 export const SAN_FRANCISCO_SCENARIO: ScenarioDefinition = {
   id: 'san-francisco',
-  code: 'SCENARIO 01',
-  name: 'San Francisco — Golden Gate Bridge',
-  subtitle: 'US-101 Northbound Crossing · Coastal Highway + Bridge Conflict',
-  originLabel: 'South Toll Plaza · Presidio',
-  destinationLabel: 'Vista Point · Marin Headlands',
-  totalLengthMeters: 1600,
-  speedLimitMph: 45,
+  code: 'CORRIDOR 01',
+  name: 'Oakland Marathon → San Francisco Wharf',
+  subtitle: 'I-80 Westbound · San Francisco–Oakland Bay Bridge Crossing',
+  originLabel: 'Oakland Marathon · Frank H. Ogawa Plaza',
+  destinationLabel: "Fisherman's Wharf · San Francisco",
+  totalLengthMeters: 2200,
+  speedLimitMph: 50,
   laneCenters: [-1.85, 1.85], // Lane 0 (left fast lane), Lane 1 (right cruise lane)
   opposingLaneCenters: [-6.4, -10.1],
   startLaneIndex: 1,
-  skyColorHex: 0x0e2330,
-  fogColorHex: 0x102736,
-  fogDensity: 0.0022,
-  conflictName: 'Mid-Span Maintenance Blockage + Merge',
+  // Bright minimalist white / light-gray semantic studio atmosphere
+  skyColorHex: 0xf4f5f7,
+  fogColorHex: 0xf4f5f7,
+  fogDensity: 0.0085,
+  mapRouteConfig: {
+    originQuery: 'Frank H. Ogawa Plaza, Oakland, CA',
+    destinationQuery: "Fisherman's Wharf, San Francisco, CA",
+    initialCenter: { lat: 37.8051, lng: -122.2725 },
+    birdEyeZoom: 15.8,
+    overviewZoom: 12.2,
+    initialHeadingDeg: 276,
+  },
+  conflictName: 'Bay Bridge Lane Closure + Work Cones',
   conflictDescription:
-    'Stalled bridge maintenance truck with illuminated chevron board & work cones blocks Right Lane (Lane 2) while merging traffic approaches.',
-  conflictTriggerZ: 560,
+    'Maintenance truck with safety-orange traffic cones closes the right lane mid-span on the San Francisco–Oakland Bay Bridge.',
+  conflictTriggerZ: 680,
   intersections: [],
+  // Simplified matte clay-gray surrounding vehicles matching semantic driving visualization
   initialTraffic: [
-    { id: 'SF-CAR-01', type: 'VEHICLE', label: 'Silver Coupe', laneIndex: 1, zOffsetFromStart: 78, speedMph: 36, colorHex: 0x9fb3c8 },
-    { id: 'SF-CAR-02', type: 'VEHICLE', label: 'Midnight SUV', laneIndex: 0, zOffsetFromStart: 155, speedMph: 43, colorHex: 0x26384d },
-    { id: 'SF-CAR-03', type: 'VEHICLE', label: 'Pearl Sedan', laneIndex: 1, zOffsetFromStart: 270, speedMph: 39, colorHex: 0xdbe6ef },
-    { id: 'SF-CAR-04', type: 'VEHICLE', label: 'Cobalt Hatchback', laneIndex: 0, zOffsetFromStart: 390, speedMph: 42, colorHex: 0x2a6f97 },
-    { id: 'SF-CAR-05', type: 'TRUCK', label: 'Cargo Van', laneIndex: 1, zOffsetFromStart: 520, speedMph: 34, colorHex: 0xcbd5e1 },
-    { id: 'SF-CAR-06', type: 'VEHICLE', label: 'Slate Crossover', laneIndex: 0, zOffsetFromStart: 780, speedMph: 44, colorHex: 0x475569 },
-    { id: 'SF-CAR-07', type: 'VEHICLE', label: 'Crimson GT', laneIndex: 1, zOffsetFromStart: 1020, speedMph: 40, colorHex: 0x991b1b },
-    { id: 'SF-OPP-01', type: 'VEHICLE', label: 'Southbound Sedan', laneIndex: 0, zOffsetFromStart: 240, speedMph: 42, colorHex: 0x64748b, opposing: true },
-    { id: 'SF-OPP-02', type: 'TRUCK', label: 'Southbound Box Truck', laneIndex: 1, zOffsetFromStart: 640, speedMph: 38, colorHex: 0xe2e8f0, opposing: true },
-    { id: 'SF-OPP-03', type: 'VEHICLE', label: 'Southbound SUV', laneIndex: 0, zOffsetFromStart: 1080, speedMph: 44, colorHex: 0x334155, opposing: true },
+    { id: 'BB-CAR-01', type: 'VEHICLE', label: 'Sedan · Lane 2', laneIndex: 1, zOffsetFromStart: 62, speedMph: 41, colorHex: 0x9ca3af },
+    { id: 'BB-CAR-02', type: 'VEHICLE', label: 'SUV · Lane 1', laneIndex: 0, zOffsetFromStart: 125, speedMph: 46, colorHex: 0x7c8594 },
+    { id: 'BB-CAR-03', type: 'TRUCK', label: 'Box Truck · Lane 1', laneIndex: 0, zOffsetFromStart: 220, speedMph: 39, colorHex: 0x8b94a3 },
+    { id: 'BB-CAR-04', type: 'VEHICLE', label: 'Hatchback · Lane 2', laneIndex: 1, zOffsetFromStart: 310, speedMph: 44, colorHex: 0xaab2bf },
+    { id: 'BB-CAR-05', type: 'VEHICLE', label: 'Crossover · Lane 1', laneIndex: 0, zOffsetFromStart: 440, speedMph: 47, colorHex: 0x6b7280 },
+    { id: 'BB-CAR-06', type: 'TRUCK', label: 'Freight Van · Lane 2', laneIndex: 1, zOffsetFromStart: 610, speedMph: 38, colorHex: 0x94a3b8 },
+    { id: 'BB-CAR-07', type: 'VEHICLE', label: 'Coupe · Lane 1', laneIndex: 0, zOffsetFromStart: 860, speedMph: 48, colorHex: 0x86909e },
+    { id: 'BB-OPP-01', type: 'VEHICLE', label: 'Eastbound SUV', laneIndex: 0, zOffsetFromStart: 140, speedMph: 48, colorHex: 0xb8c0cc, opposing: true },
+    { id: 'BB-OPP-02', type: 'TRUCK', label: 'Eastbound Cargo', laneIndex: 1, zOffsetFromStart: 420, speedMph: 42, colorHex: 0xc2c9d4, opposing: true },
+    { id: 'BB-OPP-03', type: 'VEHICLE', label: 'Eastbound Sedan', laneIndex: 0, zOffsetFromStart: 780, speedMph: 46, colorHex: 0xb4bcc8, opposing: true },
   ],
 };

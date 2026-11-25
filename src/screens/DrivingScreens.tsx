@@ -1,367 +1,277 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
-  Camera,
+  ArrowUp,
+  BatteryCharging,
   CheckCircle2,
-  Cpu,
+  Clock,
+  CloudSun,
+  Map as MapIcon,
   MapPin,
   Pause,
   Play,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
-  Square,
   Zap,
 } from 'lucide-react';
 import { useSimulation } from '../context/SimulationContext';
 import { ThreeViewportHost } from '../components/ThreeViewportHost';
+import { BirdEyeMapViewport, type LiveMapRouteMeta } from '../components/BirdEyeMapViewport';
+import { BlockchainMarkerDivider } from '../components/BlockchainMarkerDivider';
 import type { CameraId } from '../../packages/cameras';
-import type { DriveMode } from '../../packages/vehicle-adapter';
 import type { ViewportCameraMode } from '../../packages/simulator/SimulatorEngine';
-
-function PanelTitle({ title, right }: { title: string; right?: React.ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-[#00F0FF]/20 shrink-0">
-      <div>
-        <h2 className="font-display text-xs font-bold tracking-[0.14em] text-[#00F0FF] uppercase">
-          {title}
-        </h2>
-        <div className="w-8 h-[2px] bg-[#00F0FF] mt-1" />
-      </div>
-      {right}
-    </div>
-  );
-}
-
-function StatusRow({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: string;
-  accent?: 'cyan' | 'amber' | 'red' | 'green' | 'muted';
-}) {
-  const colorClass =
-    accent === 'cyan'
-      ? 'text-[#00F0FF]'
-      : accent === 'amber'
-        ? 'text-[#F59E0B]'
-        : accent === 'red'
-          ? 'text-[#F87171]'
-          : accent === 'green'
-            ? 'text-[#34D399]'
-            : accent === 'muted'
-              ? 'text-[#5BAAB5]'
-              : 'text-[#D2F8FC]';
-
-  return (
-    <div className="flex items-center justify-between gap-2 py-1.5 border-b border-[#00F0FF]/12 text-xs">
-      <span className="text-[#59B0BC] font-medium truncate">{label}</span>
-      <span className={`font-mono-num font-semibold text-right truncate ${colorClass}`}>{value}</span>
-    </div>
-  );
-}
+import {
+  ActionButton,
+  ALUMNI_COLORS,
+  CalloutBox,
+  getProximityHex,
+  getThreatHex,
+  MetricRow,
+  Panel,
+  PanelHeader,
+  StatusLabel,
+  SubCard,
+} from '../design-system';
 
 /* =========================================================================
-   SCREEN 16 — DRIVE READY
+   SCREEN 16 — DRIVE READY (Minimalist Two-Pane Split Screen + Blockchain Line)
+   Left: 3D clay semantic driving + 20pt moving speed
+   Center: Vertical Private Blockchain Mile-Marker Divider
+   Right: Minimalist desaturated vector cartography Google Map
    ========================================================================= */
 export const Screen16DriveReady: React.FC = () => {
   const {
-    scenarioId,
     scenarioDef,
-    selectScenario,
     simStatus,
     autonomyState,
     startSimulation,
     pauseSimulation,
     resumeSimulation,
-    engageMuseAutonomy,
-    disengageAutonomy,
     stopSimulation,
     conflictActive,
     triggerConflictNow,
     clearConflictNow,
     vehicle,
-    setDriveMode,
-    adapterMode,
-    lastDecision,
-    lastSafetyValidation,
-    perception,
     roadMemoryRecord,
-    setActiveScreen,
+    lastSafetyValidation,
   } = useSimulation();
 
+  const [liveRouteMeta, setLiveRouteMeta] = useState<LiveMapRouteMeta | null>(null);
+
+  const isDriving = simStatus === 'RUNNING';
   const progressPct = Math.min(
     100,
     Math.round((vehicle.distanceTraveledMeters / Math.max(1, scenarioDef.totalLengthMeters)) * 100)
   );
+  const totalRouteMeters = liveRouteMeta?.distanceMeters ?? 17700; // ~11.0 mi Oakland Marathon -> SF Wharf
+  const remainingMeters = Math.max(0, totalRouteMeters * (1 - progressPct / 100));
+  const remainingMiles = (remainingMeters / 1609.34).toFixed(1);
+  const remainingDurationMs =
+    liveRouteMeta && liveRouteMeta.durationMillis > 0
+      ? liveRouteMeta.durationMillis * (1 - progressPct / 100)
+      : Math.max(60000, (remainingMeters / 1609.34 / 38) * 3600000);
+  const remainingMins = Math.max(1, Math.round(remainingDurationMs / 60000));
+  const etaLabel = new Date(Date.now() + remainingDurationMs).toLocaleTimeString([], {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 
-  const modelLabel =
-    adapterMode === 'muse-ember-hydrogen'
-      ? 'Muse Ember (Hydrogen API)'
-      : adapterMode === 'muse-ember-lite'
-        ? 'Muse Ember (Lite API)'
-        : 'Muse Ember (Local Fallback)';
+  const nextWaypoint =
+    roadMemoryRecord.waypoints.find((w) => vehicle.distanceTraveledMeters < w.zMeters) ??
+    roadMemoryRecord.waypoints[roadMemoryRecord.waypoints.length - 1];
+  const distToNextMi = Math.max(
+    0.1,
+    ((nextWaypoint.zMeters - vehicle.distanceTraveledMeters) / Math.max(1, scenarioDef.totalLengthMeters)) *
+      (totalRouteMeters / 1609.34)
+  ).toFixed(1);
 
   return (
-    <div className="grid grid-cols-12 gap-4 h-full">
-      {/* Main Left Panel: REAL-TIME 3D DRIVING SCENE */}
-      <section className="col-span-12 lg:col-span-8 alumni-panel p-3.5 flex flex-col min-h-0">
-        <PanelTitle
-          title="REAL-TIME 3D DRIVING SCENE"
-          right={
-            <div className="flex items-center gap-1.5">
-              <button
-                onClick={() => selectScenario('san-francisco')}
-                className={`px-2.5 py-1 rounded text-[11px] font-display font-semibold tracking-wider border transition-colors cursor-pointer ${
-                  scenarioId === 'san-francisco'
-                    ? 'bg-[#00F0FF] text-[#031015] border-[#00F0FF]'
-                    : 'border-[#00F0FF]/30 text-[#7ADCE6] hover:border-[#00F0FF]'
-                }`}
+    <div
+      className={`h-full w-full flex overflow-hidden bg-white ${
+        isDriving ? '' : 'rounded-xl border border-neutral-200'
+      }`}
+    >
+      {/* LEFT PANE: Minimalist 3D Semantic Driving Visualization + 20pt Moving Speed */}
+      <div className="relative w-[42%] min-w-[280px] max-w-[540px] h-full bg-[#f4f5f7] overflow-hidden shrink-0">
+        <ThreeViewportHost mode={{ kind: 'DRIVE_CHASE' }} />
+
+        {/* Top-Left Minimalist Instrument Cluster: Gear Strip (P R N D) + 20pt Moving Speed */}
+        <div className="absolute top-4 left-5 z-10 pointer-events-none select-none">
+          <div className="flex items-center gap-2 font-display text-[11px] tracking-[0.14em]">
+            {(['P', 'R', 'N', 'D'] as const).map((g) => {
+              const active = vehicle.gear === g;
+              return (
+                <span
+                  key={g}
+                  className={active ? 'text-neutral-900 font-bold' : 'text-neutral-400 font-medium'}
+                >
+                  {g}
+                </span>
+              );
+            })}
+            {autonomyState !== 'DISENGAGED' && (
+              <span
+                className="ml-1 inline-flex items-center justify-center w-4 h-4 rounded-full bg-alumni-cyan text-white text-[9px] font-bold"
+                title="Muse Autonomy Active"
               >
-                01 · SAN FRANCISCO BRIDGE
-              </button>
-              <button
-                onClick={() => selectScenario('new-york')}
-                className={`px-2.5 py-1 rounded text-[11px] font-display font-semibold tracking-wider border transition-colors cursor-pointer ${
-                  scenarioId === 'new-york'
-                    ? 'bg-[#00F0FF] text-[#031015] border-[#00F0FF]'
-                    : 'border-[#00F0FF]/30 text-[#7ADCE6] hover:border-[#00F0FF]'
-                }`}
-              >
-                02 · NEW YORK CITY
-              </button>
+                M
+              </span>
+            )}
+          </div>
+
+          {/* Moving speed in clean 20pt (~26.6px) light tabular typography */}
+          <div className="mt-1.5 flex flex-col items-start">
+            <span
+              className="font-mono-num font-light text-neutral-900 leading-none tracking-tight"
+              style={{ fontSize: '20pt' }}
+            >
+              {Math.round(vehicle.speedMph)}
+            </span>
+            <span className="mt-1 text-[10px] font-mono-num tracking-[0.12em] text-neutral-400">
+              MPH
+            </span>
+          </div>
+        </div>
+
+        {/* Top-Right Minimal Speed Limit & Battery Indicator */}
+        <div className="absolute top-4 right-4 z-10 pointer-events-none flex flex-col items-end gap-2">
+          <div className="flex items-center gap-1.5 text-[11px] font-mono-num text-neutral-500">
+            <span>{vehicle.batteryPct}%</span>
+            <span className="inline-flex items-center w-6 h-3 rounded-[3px] border border-neutral-400 p-[1.5px]">
+              <span
+                className="h-full bg-neutral-700 rounded-[1px]"
+                style={{ width: `${Math.max(8, vehicle.batteryPct)}%` }}
+              />
+            </span>
+          </div>
+          <div className="w-8 h-8 rounded-full bg-white/95 border-2 border-neutral-400 flex items-center justify-center font-mono-num text-[11px] font-bold text-neutral-800 shadow-xs">
+            {scenarioDef.speedLimitMph}
+          </div>
+        </div>
+
+        {/* Conflict / Safe-Stop Alert (only appears if active) */}
+        {(conflictActive || lastSafetyValidation.supervisorState === 'SAFE_STOP_ENGAGED') && (
+          <div className="absolute top-24 left-4 right-4 z-20 bg-white/95 border border-orange-400 rounded-lg px-3 py-2 flex items-center justify-between gap-2 shadow-sm">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-orange-500 shrink-0" />
+              <span className="text-[11px] font-mono-num text-neutral-800 truncate">
+                {lastSafetyValidation.supervisorState === 'SAFE_STOP_ENGAGED'
+                  ? lastSafetyValidation.reason
+                  : scenarioDef.conflictName}
+              </span>
             </div>
-          }
+            {conflictActive && (
+              <button
+                type="button"
+                onClick={clearConflictNow}
+                className="text-[10px] font-mono-num font-semibold text-orange-600 hover:underline shrink-0 cursor-pointer"
+              >
+                CLEAR
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Bottom Controls: Clean dock when READY/PAUSED; whisper-quiet hover corner in Zero-Distraction Drive Mode */}
+        {isDriving ? (
+          <div className="absolute bottom-3 left-3 z-20 flex items-center gap-1.5 opacity-25 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
+            <button
+              type="button"
+              onClick={pauseSimulation}
+              className="px-2.5 py-1 rounded-full bg-white/92 border border-neutral-200 text-[10px] font-mono-num font-semibold text-neutral-700 hover:border-neutral-400 flex items-center gap-1 shadow-xs cursor-pointer"
+              title="Pause driving mode"
+            >
+              <Pause className="w-3 h-3" />
+              PAUSE
+            </button>
+            <button
+              type="button"
+              onClick={triggerConflictNow}
+              className="px-2.5 py-1 rounded-full bg-white/92 border border-neutral-200 text-[10px] font-mono-num font-semibold text-neutral-600 hover:border-orange-400 hover:text-orange-600 flex items-center gap-1 shadow-xs cursor-pointer"
+              title="Inject Bay Bridge lane closure"
+            >
+              <AlertTriangle className="w-3 h-3" />
+              HAZARD
+            </button>
+          </div>
+        ) : (
+          <div className="absolute bottom-4 left-4 right-4 z-20 bg-white/95 border border-neutral-200 rounded-xl px-3.5 py-2.5 shadow-sm flex flex-col gap-2">
+            <div className="flex items-center justify-between text-[10px] font-mono-num text-neutral-500">
+              <span className="truncate">OAKLAND MARATHON → BAY BRIDGE → SF WHARF</span>
+              <span className="shrink-0 ml-2 text-neutral-400">{progressPct}%</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {simStatus === 'PAUSED' ? (
+                <ActionButton size="sm" variant="primary" fullWidth onClick={resumeSimulation}>
+                  <Play className="w-3.5 h-3.5" />
+                  RESUME DRIVE
+                </ActionButton>
+              ) : (
+                <ActionButton size="sm" variant="primary" fullWidth onClick={startSimulation}>
+                  <Play className="w-3.5 h-3.5" />
+                  START DRIVE
+                </ActionButton>
+              )}
+              {simStatus !== 'READY' && (
+                <ActionButton size="sm" variant="ghost" onClick={stopSimulation}>
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </ActionButton>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* CENTER VERTICAL LINE: Private Blockchain Map Mile-Marker Divider */}
+      <BlockchainMarkerDivider zeroDistraction={isDriving} />
+
+      {/* RIGHT PANE: Minimalist Vector Cartography Google Map */}
+      <div className="relative flex-1 min-w-0 h-full bg-[#e5e7eb] overflow-hidden">
+        <BirdEyeMapViewport
+          defaultView="BIRD_EYE"
+          compactHud
+          zeroDistraction={isDriving}
+          onRouteMetaChange={setLiveRouteMeta}
         />
 
-        {/* Active Three.js 3D Scene Container */}
-        <div className="relative flex-1 min-h-0 rounded-lg overflow-hidden border border-[#00F0FF]/30 bg-[#040D12]">
-          <ThreeViewportHost mode={{ kind: 'DRIVE_CHASE' }} />
-
-          {/* Clean top-left scenario & maneuver readout (solid rgba, zero backdrop-blur over WebGL) */}
-          <div className="absolute top-3 left-3 bg-[#040D12]/90 border border-[#00F0FF]/35 rounded-lg px-3 py-2 max-w-[66%] pointer-events-none">
-            <div className="flex items-center gap-2 text-[10px] font-mono-num text-[#68C8D4]">
-              <span>{scenarioDef.name}</span>
-              <span>·</span>
-              <span>{roadMemoryRecord.verified ? 'ROAD MEMORY VERIFIED' : 'UNVERIFIED'}</span>
-            </div>
-            <div className="font-display text-sm font-bold text-[#00F0FF] mt-0.5 tracking-wide">
-              MANEUVER: {lastDecision.maneuver.replaceAll('_', ' ')}
-            </div>
-            <div className="text-[11px] text-[#BCEFF5] truncate">{lastDecision.rationale}</div>
-          </div>
-
-          {/* Top-right speed & signal compact telemetry */}
-          <div className="absolute top-3 right-3 bg-[#040D12]/90 border border-[#00F0FF]/35 rounded-lg px-3 py-2 text-right pointer-events-none">
-            <div className="font-display text-3xl font-bold leading-none text-[#00F0FF] font-mono-num">
-              {Math.round(vehicle.speedMph)}
-              <span className="text-xs font-medium text-[#68C8D4] ml-1">MPH</span>
-            </div>
-            <div className="text-[10px] font-mono-num text-[#7CDCE6] mt-1">
-              GEAR {vehicle.gear} · LIMIT {scenarioDef.speedLimitMph} MPH · {progressPct}%
-            </div>
-          </div>
-
-          {/* Conflict / Safe-Stop Alert Overlay when active */}
-          {(conflictActive || lastSafetyValidation.supervisorState === 'SAFE_STOP_ENGAGED') && (
-            <div className="absolute bottom-14 left-3 right-3 bg-[#1A0D07]/95 border border-[#F59E0B] rounded-lg px-3 py-2 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 min-w-0">
-                <AlertTriangle className="w-4 h-4 text-[#F59E0B] shrink-0" />
-                <div className="text-xs text-[#FDE68A] truncate">
-                  <span className="font-bold mr-1.5">
-                    {lastSafetyValidation.supervisorState === 'SAFE_STOP_ENGAGED'
-                      ? 'SAFETY SUPERVISOR SAFE STOP:'
-                      : 'ACTIVE ROAD CONFLICT:'}
-                  </span>
-                  {lastSafetyValidation.supervisorState === 'SAFE_STOP_ENGAGED'
-                    ? lastSafetyValidation.reason
-                    : scenarioDef.conflictName}
+        {/* Minimalist Floating Turn & ETA Cards — shown when preparing/paused; hidden in Zero-Distraction Drive Mode */}
+        {!isDriving && (
+          <>
+            <div className="absolute top-3.5 left-3.5 z-10 w-60 bg-white/96 border border-neutral-200 rounded-xl px-3.5 py-2.5 shadow-sm pointer-events-none">
+              <div className="flex items-start gap-2.5">
+                <ArrowUp className="w-5 h-5 text-neutral-900 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="font-mono-num text-base font-semibold text-neutral-900 leading-tight">
+                    {distToNextMi} mi
+                  </div>
+                  <div className="text-xs text-neutral-600 truncate mt-0.5">
+                    {nextWaypoint.label}
+                  </div>
                 </div>
               </div>
-              {conflictActive && (
-                <button
-                  onClick={clearConflictNow}
-                  className="px-2.5 py-1 rounded text-[10px] font-mono-num font-semibold bg-[#F59E0B] text-[#050B0E] hover:bg-[#FBBF24] shrink-0 cursor-pointer"
-                >
-                  CLEAR HAZARD
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Compact Bottom Action Bar inside Viewport */}
-          <div className="absolute bottom-2.5 left-3 right-3 bg-[#040D12]/92 border border-[#00F0FF]/30 rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              {simStatus === 'RUNNING' ? (
-                <button
-                  onClick={pauseSimulation}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-[#08222D] hover:bg-[#0D3445] border border-[#00F0FF]/50 text-[#00F0FF] text-xs font-display font-semibold cursor-pointer"
-                >
-                  <Pause className="w-3.5 h-3.5" />
-                  PAUSE
-                </button>
-              ) : simStatus === 'PAUSED' ? (
-                <button
-                  onClick={resumeSimulation}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-[#00F0FF] hover:bg-[#5CF6FF] text-[#031015] text-xs font-display font-bold cursor-pointer"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  RESUME
-                </button>
-              ) : (
-                <button
-                  onClick={startSimulation}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-[#00F0FF] hover:bg-[#5CF6FF] text-[#031015] text-xs font-display font-bold cursor-pointer"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  START SIMULATION
-                </button>
-              )}
-
-              {autonomyState === 'DISENGAGED' ? (
-                <button
-                  onClick={engageMuseAutonomy}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-[#062730] hover:bg-[#0B3B48] border border-[#00F0FF]/60 text-[#9CF8FF] text-xs font-display font-semibold cursor-pointer"
-                >
-                  <Cpu className="w-3.5 h-3.5" />
-                  ENGAGE MUSE
-                </button>
-              ) : (
-                <button
-                  onClick={disengageAutonomy}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-[#291709] hover:bg-[#3D220D] border border-[#F59E0B]/70 text-[#FCD34D] text-xs font-display font-semibold cursor-pointer"
-                >
-                  <ShieldAlert className="w-3.5 h-3.5" />
-                  DISENGAGE
-                </button>
-              )}
-
-              <button
-                onClick={stopSimulation}
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#071720] hover:bg-[#0D2532] border border-[#00F0FF]/30 text-[#86DCE6] text-xs font-display font-semibold cursor-pointer"
-              >
-                <Square className="w-3 h-3" />
-                STOP
-              </button>
+              <div className="mt-2 pt-1.5 border-t border-neutral-100 flex items-center justify-between text-[10px] font-mono-num text-neutral-400">
+                <span className="truncate">I-80 W · Bay Bridge</span>
+                <span className="shrink-0 ml-2">SF Wharf</span>
+              </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <button
-                onClick={triggerConflictNow}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#291307] hover:bg-[#3F1D0A] border border-[#F59E0B]/65 text-[#FBBF24] text-[11px] font-display font-semibold cursor-pointer"
-              >
-                <AlertTriangle className="w-3.5 h-3.5" />
-                {scenarioId === 'san-francisco' ? 'TRIGGER BRIDGE CONFLICT' : 'TRIGGER URBAN EMERGENCY'}
-              </button>
-              <button
-                onClick={() => setActiveScreen(17)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#071B24] hover:bg-[#0D2E3D] border border-[#00F0FF]/40 text-[#00F0FF] text-[11px] font-display font-semibold cursor-pointer"
-              >
-                <Camera className="w-3.5 h-3.5" />
-                8 CAMERAS
-              </button>
+            <div className="absolute bottom-3.5 left-3.5 z-10 w-60 bg-white/96 border border-neutral-200 rounded-xl px-3.5 py-2.5 shadow-sm pointer-events-none">
+              <div className="flex items-baseline justify-between">
+                <span className="font-mono-num text-sm font-semibold text-neutral-900">
+                  {etaLabel}
+                </span>
+                <span className="font-mono-num text-[11px] text-neutral-500">
+                  {remainingMins} min · {remainingMiles} mi
+                </span>
+              </div>
+              <div className="text-[11px] text-neutral-500 truncate mt-0.5">
+                {scenarioDef.destinationLabel}
+              </div>
             </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Contextual Right Panel: STATUS */}
-      <aside className="col-span-12 lg:col-span-4 alumni-panel p-3.5 flex flex-col justify-between min-h-0 overflow-y-auto alumni-scroll">
-        <div>
-          <PanelTitle
-            title="STATUS"
-            right={
-              <span className="font-mono-num text-[10px] text-[#00F0FF]">
-                {perception.healthyCameraCount}/8 CAMS OK
-              </span>
-            }
-          />
-
-          <StatusRow label="Simulated Speed" value={`${vehicle.speedMph.toFixed(1)} MPH`} accent="cyan" />
-          <StatusRow label="Gear" value={`${vehicle.gear} (${vehicle.driveMode})`} />
-          <StatusRow
-            label="Virtual Vehicle Range"
-            value={`${Math.round(vehicle.rangeMiles)} MI · ${vehicle.batteryPct}%`}
-          />
-          <StatusRow
-            label="Autonomy State"
-            value={autonomyState.replaceAll('_', ' ')}
-            accent={
-              autonomyState === 'ENGAGED_MUSE'
-                ? 'green'
-                : autonomyState === 'SAFETY_OVERRIDE'
-                  ? 'amber'
-                  : 'muted'
-            }
-          />
-          <StatusRow label="Selected Muse Model" value={modelLabel} accent="cyan" />
-          <StatusRow label="Active Scenario" value={scenarioDef.code + ' · ' + (scenarioId === 'san-francisco' ? 'SF Bridge' : 'NYC')} />
-          <StatusRow
-            label="Safety State"
-            value={lastSafetyValidation.supervisorState.replaceAll('_', ' ')}
-            accent={
-              lastSafetyValidation.supervisorState === 'NOMINAL'
-                ? 'green'
-                : lastSafetyValidation.supervisorState === 'SAFE_STOP_ENGAGED'
-                  ? 'red'
-                  : 'amber'
-            }
-          />
-          <StatusRow
-            label="Known-Road Manifest"
-            value={`${roadMemoryRecord.recordId} (${roadMemoryRecord.verified ? 'VALID' : 'FAIL'})`}
-            accent={roadMemoryRecord.verified ? 'green' : 'red'}
-          />
-
-          {/* Drive Mode Selector */}
-          <div className="mt-3 pt-2.5 border-t border-[#00F0FF]/18">
-            <div className="text-[10px] font-mono-num tracking-wider text-[#55AAB6] mb-1.5">
-              PRELUDE DRIVE PROFILE
-            </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(['ECO', 'COMFORT', 'SPORT'] as DriveMode[]).map((m) => (
-                <button
-                  key={m}
-                  onClick={() => setDriveMode(m)}
-                  className={`py-1.5 rounded text-[11px] font-display font-semibold tracking-wider border transition-colors cursor-pointer ${
-                    vehicle.driveMode === m
-                      ? 'bg-[#00F0FF] text-[#031015] border-[#00F0FF]'
-                      : 'bg-[#06131A] text-[#7BD9E3] border-[#00F0FF]/25 hover:border-[#00F0FF]/60'
-                  }`}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Route Progress Meter */}
-          <div className="mt-3 pt-2.5 border-t border-[#00F0FF]/18">
-            <div className="flex items-center justify-between text-[10px] font-mono-num text-[#60B6C2] mb-1">
-              <span>CORRIDOR PROGRESS</span>
-              <span>
-                {Math.round(vehicle.distanceTraveledMeters)}m / {scenarioDef.totalLengthMeters}m
-              </span>
-            </div>
-            <div className="w-full h-2 rounded-full bg-[#091E28] overflow-hidden border border-[#00F0FF]/20">
-              <div
-                className="h-full bg-[#00F0FF] transition-all duration-150"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Safety Boundary Callout */}
-        <div className="mt-3 p-2.5 rounded-lg bg-[#06161F] border border-[#00F0FF]/22 text-[11px] text-[#78CDD8] leading-snug">
-          <div className="font-display font-semibold text-[#00F0FF] text-[11px] mb-0.5">
-            SIMULATED ACTUATOR ISOLATION
-          </div>
-          Muse Ember emits constrained maneuvers only. The independent Safety Supervisor validates every command before the virtual Honda Prelude controller acts.
-        </div>
-      </aside>
+          </>
+        )}
+      </div>
     </div>
   );
 };
@@ -408,62 +318,75 @@ export const Screen17DrivingVisualization: React.FC = () => {
   return (
     <div className="grid grid-cols-12 gap-4 h-full">
       {/* Main Panel: SURROUNDINGS VIEW + 8-CAMERA SELECTOR */}
-      <section className="col-span-12 lg:col-span-8 alumni-panel p-3.5 flex flex-col min-h-0">
-        <PanelTitle
+      <Panel className="col-span-12 lg:col-span-8 flex flex-col min-h-0">
+        <PanelHeader
           title="SURROUNDINGS VIEW"
           right={
-            <div className="flex items-center gap-2">
-              <button
+            <>
+              <ActionButton
+                size="xs"
+                variant={showOverlay ? 'secondary' : 'ghost'}
                 onClick={() => setShowOverlay((v) => !v)}
-                className={`px-2.5 py-0.5 rounded text-[10px] font-mono-num border cursor-pointer ${
-                  showOverlay
-                    ? 'bg-[#00F0FF]/15 text-[#00F0FF] border-[#00F0FF]/60'
-                    : 'text-[#62BAC6] border-[#00F0FF]/25'
-                }`}
               >
                 PERCEPTION BOXES: {showOverlay ? 'ON' : 'OFF'}
-              </button>
-              <span className="font-mono-num text-[10px] text-[#F59E0B] border border-[#F59E0B]/40 px-2 py-0.5 rounded bg-[#F59E0B]/10">
+              </ActionButton>
+              <StatusLabel tone="caution" boxed>
                 CAMERA-FIRST · NO LIDAR/RADAR
-              </span>
-            </div>
+              </StatusLabel>
+            </>
           }
         />
 
         {/* Active Camera / Surroundings 3D Viewport + Perception Bounding-Box HUD */}
-        <div className="relative flex-1 min-h-0 rounded-lg overflow-hidden border border-[#00F0FF]/30 bg-[#030A0E]">
+        <div className="relative flex-1 min-h-0 rounded-lg overflow-hidden border border-alumni-cyan/30 bg-alumni-canvas">
           <ThreeViewportHost mode={viewportMode} />
 
-          {/* Simulated Camera Offline Veil if operator injected camera fault on selected feed */}
           {isSelectedOffline && (
-            <div className="absolute inset-0 bg-[#070B0E]/92 flex flex-col items-center justify-center text-center p-6 z-20">
-              <ShieldAlert className="w-10 h-10 text-[#F87171] mb-2" />
-              <div className="font-display text-lg font-bold text-[#F87171]">
+            <div className="absolute inset-0 bg-alumni-canvas/94 flex flex-col items-center justify-center text-center p-6 z-20">
+              <ShieldAlert className="w-10 h-10 text-alumni-critical mb-2" />
+              <div className="font-display text-lg font-bold text-alumni-critical">
                 CAMERA FEED OFFLINE — {activeCameraSpec?.id}
               </div>
-              <p className="text-xs text-[#9BE8F0] max-w-md mt-1">
+              <p className="text-xs text-alumni-text max-w-md mt-1">
                 Simulated sensor dropout active on {activeCameraSpec?.label}. Safety Supervisor monitors 6/8 minimum camera quorum.
               </p>
-              <button
+              <ActionButton
+                variant="primary"
+                size="sm"
+                className="mt-3"
                 onClick={() => activeCameraSpec && toggleCameraHealth(activeCameraSpec.id)}
-                className="mt-3 px-4 py-1.5 rounded bg-[#00F0FF] text-[#031015] font-display text-xs font-bold cursor-pointer"
               >
                 RESTORE CAMERA FEED
-              </button>
+              </ActionButton>
             </div>
           )}
 
-          {/* Synchronized 2D Perception Bounding Boxes & Lane Geometry HUD */}
           {showOverlay && !isSelectedOffline && (
             <svg
               className="absolute inset-0 w-full h-full pointer-events-none z-10"
               viewBox="0 0 1000 562"
               preserveAspectRatio="none"
             >
-              {/* Subtle ego lane corridor guides */}
-              <line x1="360" y1="562" x2="455" y2="300" stroke="#00F0FF" strokeOpacity="0.48" strokeWidth="2" strokeDasharray="8 6" />
-              <line x1="640" y1="562" x2="545" y2="300" stroke="#00F0FF" strokeOpacity="0.48" strokeWidth="2" strokeDasharray="8 6" />
-              {/* Planned trajectory spline */}
+              <line
+                x1="360"
+                y1="562"
+                x2="455"
+                y2="300"
+                stroke={ALUMNI_COLORS.cyan}
+                strokeOpacity="0.48"
+                strokeWidth="2"
+                strokeDasharray="8 6"
+              />
+              <line
+                x1="640"
+                y1="562"
+                x2="545"
+                y2="300"
+                stroke={ALUMNI_COLORS.cyan}
+                strokeOpacity="0.48"
+                strokeWidth="2"
+                strokeDasharray="8 6"
+              />
               <path
                 d={
                   lastDecision.maneuver === 'CHANGE_LANE_LEFT'
@@ -473,26 +396,22 @@ export const Screen17DrivingVisualization: React.FC = () => {
                       : 'M 500 562 L 500 320'
                 }
                 fill="none"
-                stroke={lastDecision.maneuver === 'REQUEST_STOP' ? '#F87171' : '#00F0FF'}
+                stroke={
+                  lastDecision.maneuver === 'REQUEST_STOP'
+                    ? ALUMNI_COLORS.critical
+                    : ALUMNI_COLORS.cyan
+                }
                 strokeWidth="3.5"
                 strokeOpacity="0.82"
               />
 
-              {/* Projected 3D-to-2D Detected Object Bounding Boxes */}
               {perception.visibleObjects.map((obj) => {
                 if (!obj.screenBox || !obj.screenBox.visible) return null;
                 const bx = (obj.screenBox.x - obj.screenBox.w / 2) * 1000;
                 const by = (obj.screenBox.y - obj.screenBox.h / 2) * 562;
                 const bw = obj.screenBox.w * 1000;
                 const bh = obj.screenBox.h * 562;
-                const stroke =
-                  obj.threatLevel === 'CRITICAL'
-                    ? '#F87171'
-                    : obj.threatLevel === 'CAUTION'
-                      ? '#F59E0B'
-                      : obj.type === 'PEDESTRIAN'
-                        ? '#34D399'
-                        : '#00F0FF';
+                const stroke = getThreatHex(obj.threatLevel, obj.type);
                 return (
                   <g key={obj.id}>
                     <rect
@@ -505,7 +424,14 @@ export const Screen17DrivingVisualization: React.FC = () => {
                       stroke={stroke}
                       strokeWidth="2"
                     />
-                    <rect x={bx} y={Math.max(4, by - 18)} width={Math.max(118, bw)} height="18" fill="#040D12" fillOpacity="0.88" />
+                    <rect
+                      x={bx}
+                      y={Math.max(4, by - 18)}
+                      width={Math.max(118, bw)}
+                      height="18"
+                      fill={ALUMNI_COLORS.rail}
+                      fillOpacity="0.88"
+                    />
                     <text
                       x={bx + 4}
                       y={Math.max(16, by - 5)}
@@ -523,13 +449,13 @@ export const Screen17DrivingVisualization: React.FC = () => {
           )}
 
           {/* Active Camera Metadata Overlay (Top-Left) */}
-          <div className="absolute top-2.5 left-2.5 bg-[#040D12]/90 border border-[#00F0FF]/35 rounded-lg px-2.5 py-1.5 z-10 pointer-events-none">
-            <div className="font-mono-num text-[11px] font-semibold text-[#00F0FF]">
+          <div className="absolute top-2.5 left-2.5 bg-alumni-rail/92 border border-alumni-cyan/35 rounded-lg px-2.5 py-1.5 z-10 pointer-events-none">
+            <div className="font-mono-num text-[11px] font-semibold text-alumni-cyan">
               {activeCameraSpec
                 ? `${activeCameraSpec.id} · ${activeCameraSpec.label.toUpperCase()}`
                 : 'TACTICAL VEHICLE SURROUNDINGS VIEW'}
             </div>
-            <div className="font-mono-num text-[10px] text-[#7BD8E3]">
+            <div className="font-mono-num text-[10px] text-alumni-text-secondary">
               {activeCameraSpec
                 ? `FOV ${activeCameraSpec.fovDeg}° · ${activeCameraSpec.resolution} @ ${activeCameraSpec.fps}FPS · POSE [${activeCameraSpec.position.join(', ')}]`
                 : `OBJECTS: ${perception.visibleObjects.length} · LANE CONF ${Math.round(perception.laneConfidence * 100)}% · ${perception.roadCondition}`}
@@ -537,23 +463,23 @@ export const Screen17DrivingVisualization: React.FC = () => {
           </div>
 
           {/* Current Maneuver & Hazards Banner (Top-Right) */}
-          <div className="absolute top-2.5 right-2.5 bg-[#040D12]/90 border border-[#00F0FF]/35 rounded-lg px-2.5 py-1.5 text-right z-10 pointer-events-none">
-            <div className="font-display text-xs font-bold text-[#00F0FF]">
+          <div className="absolute top-2.5 right-2.5 bg-alumni-rail/92 border border-alumni-cyan/35 rounded-lg px-2.5 py-1.5 text-right z-10 pointer-events-none">
+            <div className="font-display text-xs font-bold text-alumni-cyan">
               {lastDecision.maneuver.replaceAll('_', ' ')} ({Math.round(vehicle.speedMph)} MPH)
             </div>
-            <div className="font-mono-num text-[10px] text-[#8DE6F0]">
+            <div className="font-mono-num text-[10px] text-alumni-text">
               LEFT LANE: {perception.leftLaneClear ? 'CLEAR' : 'OCCUPIED'} · RIGHT:{' '}
               {perception.rightLaneClear ? 'CLEAR' : 'OCCUPIED'}
             </div>
             {perception.trafficSignalState !== 'NONE' && (
-              <div className="font-mono-num text-[10px] text-[#FCD34D]">
+              <div className="font-mono-num text-[10px] text-alumni-caution-soft">
                 SIGNAL: {perception.trafficSignalState} ({Math.round(perception.distanceToSignalMeters ?? 0)}m)
               </div>
             )}
           </div>
 
           {perception.hazards.length > 0 && (
-            <div className="absolute bottom-2.5 left-2.5 right-2.5 bg-[#1D0F07]/94 border border-[#F59E0B] rounded px-3 py-1.5 text-[11px] font-mono-num text-[#FDE68A] z-10">
+            <div className="absolute bottom-2.5 left-2.5 right-2.5 bg-alumni-caution-bg/95 border border-alumni-caution rounded px-3 py-1.5 text-[11px] font-mono-num text-alumni-caution-soft z-10">
               DETECTED HAZARDS: {perception.hazards.join('  |  ')}
             </div>
           )}
@@ -561,28 +487,32 @@ export const Screen17DrivingVisualization: React.FC = () => {
 
         {/* Eight-Camera Consumer Vehicle Selector Strip */}
         <div className="mt-2.5 shrink-0">
-          <div className="flex items-center justify-between text-[10px] font-mono-num text-[#58B0BC] mb-1.5">
-            <span>EIGHT-CAMERA SELECTOR (CLICK TO INSPECT · SHIFT-CLICK OR ICON TO INJECT FAULT)</span>
+          <div className="flex items-center justify-between text-[10px] font-mono-num text-alumni-text-muted mb-1.5">
+            <span>EIGHT-CAMERA SELECTOR (CLICK TO INSPECT · FAULT TO INJECT DROPOUT)</span>
             <button
+              type="button"
               onClick={restoreAllCameras}
-              className="text-[#00F0FF] hover:underline cursor-pointer"
+              className="text-alumni-cyan hover:underline cursor-pointer"
             >
               RESTORE ALL 8
             </button>
           </div>
           <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5">
             <button
+              type="button"
               onClick={() => setSelectedCameraId('SURROUNDINGS')}
               className={`px-2 py-1.5 rounded border text-left transition-colors cursor-pointer ${
                 selectedCameraId === 'SURROUNDINGS'
-                  ? 'bg-[#00F0FF] text-[#031015] border-[#00F0FF]'
-                  : 'bg-[#06131A] text-[#8CE6F0] border-[#00F0FF]/25 hover:border-[#00F0FF]'
+                  ? 'bg-alumni-cyan text-alumni-cyan-ink border-alumni-cyan'
+                  : 'bg-alumni-surface-elevated text-alumni-text border-alumni-cyan/25 hover:border-alumni-cyan'
               }`}
             >
               <div className="font-display text-[10px] font-bold leading-tight">3D SURR</div>
               <div
                 className={`font-mono-num text-[9px] ${
-                  selectedCameraId === 'SURROUNDINGS' ? 'text-[#031015]' : 'text-[#55A9B5]'
+                  selectedCameraId === 'SURROUNDINGS'
+                    ? 'text-alumni-cyan-ink'
+                    : 'text-alumni-text-muted'
                 }`}
               >
                 TACTICAL
@@ -594,21 +524,22 @@ export const Screen17DrivingVisualization: React.FC = () => {
               const healthColor =
                 cam.health === 'HEALTHY'
                   ? active
-                    ? 'text-[#031015]'
-                    : 'text-[#34D399]'
+                    ? 'text-alumni-cyan-ink'
+                    : 'text-alumni-nominal'
                   : cam.health === 'DEGRADED'
-                    ? 'text-[#F59E0B]'
-                    : 'text-[#F87171]';
+                    ? 'text-alumni-caution'
+                    : 'text-alumni-critical';
               return (
                 <div
                   key={cam.id}
                   className={`rounded border flex flex-col justify-between p-1.5 transition-colors ${
                     active
-                      ? 'bg-[#00F0FF] text-[#031015] border-[#00F0FF]'
-                      : 'bg-[#06131A] text-[#8CE6F0] border-[#00F0FF]/25 hover:border-[#00F0FF]/70'
+                      ? 'bg-alumni-cyan text-alumni-cyan-ink border-alumni-cyan'
+                      : 'bg-alumni-surface-elevated text-alumni-text border-alumni-cyan/25 hover:border-alumni-cyan/70'
                   }`}
                 >
                   <button
+                    type="button"
                     onClick={() => setSelectedCameraId(cam.id)}
                     className="text-left w-full cursor-pointer"
                     title={`${cam.id}: ${cam.label} (${cam.fovDeg}° FOV)`}
@@ -623,18 +554,19 @@ export const Screen17DrivingVisualization: React.FC = () => {
                     </div>
                     <div
                       className={`text-[9px] truncate mt-0.5 ${
-                        active ? 'text-[#031015]/85' : 'text-[#58B0BC]'
+                        active ? 'text-alumni-cyan-ink/85' : 'text-alumni-text-muted'
                       }`}
                     >
                       {cam.fovDeg}°
                     </div>
                   </button>
                   <button
+                    type="button"
                     onClick={() => toggleCameraHealth(cam.id)}
                     className={`mt-1 text-[8px] font-mono-num text-center rounded py-0.5 border cursor-pointer ${
                       active
-                        ? 'border-[#031015]/30 text-[#031015] hover:bg-[#031015]/10'
-                        : 'border-[#00F0FF]/20 text-[#58B0BC] hover:text-[#F59E0B]'
+                        ? 'border-alumni-cyan-ink/30 text-alumni-cyan-ink hover:bg-alumni-cyan-ink/10'
+                        : 'border-alumni-cyan/20 text-alumni-text-muted hover:text-alumni-caution'
                     }`}
                     title="Cycle camera health (HEALTHY → DEGRADED → OFFLINE)"
                   >
@@ -645,59 +577,64 @@ export const Screen17DrivingVisualization: React.FC = () => {
             })}
           </div>
         </div>
-      </section>
+      </Panel>
 
       {/* Right Panel: ASSIST STATUS */}
-      <aside className="col-span-12 lg:col-span-4 alumni-panel p-3.5 flex flex-col justify-between min-h-0 overflow-y-auto alumni-scroll">
+      <Panel
+        as="aside"
+        className="col-span-12 lg:col-span-4 flex flex-col justify-between min-h-0 overflow-y-auto alumni-scroll"
+      >
         <div>
-          <PanelTitle
+          <PanelHeader
             title="ASSIST STATUS"
-            right={
-              <span className="font-mono-num text-[10px] text-[#F59E0B] font-semibold">
-                SIMULATION ONLY
-              </span>
-            }
+            right={<StatusLabel tone="caution">SIMULATION ONLY</StatusLabel>}
           />
 
-          <StatusRow
+          <MetricRow
+            compact
             label="Muse Ember"
-            value={museConnected ? 'CONNECTED' : 'DISCONNECTED / FALLBACK'}
-            accent={museConnected ? 'green' : 'amber'}
+            value={museConnected ? 'MUSE — CONNECTED' : 'DEMO DRIVER — Muse not connected yet'}
+            tone={museConnected ? 'nominal' : 'caution'}
           />
-          <StatusRow
+          <MetricRow
+            compact
             label="Simulated Autonomy"
             value={autonomyState === 'DISENGAGED' ? 'INACTIVE' : `ACTIVE (${autonomyState})`}
-            accent={autonomyState === 'DISENGAGED' ? 'muted' : 'cyan'}
+            tone={autonomyState === 'DISENGAGED' ? 'muted' : 'cyan'}
           />
-          <StatusRow
+          <MetricRow
+            compact
             label="Current Driving Action"
             value={lastDecision.maneuver.replaceAll('_', ' ')}
-            accent="cyan"
+            tone="cyan"
           />
-          <StatusRow
+          <MetricRow
+            compact
             label="Safety Supervisor State"
             value={lastSafetyValidation.supervisorState.replaceAll('_', ' ')}
-            accent={
+            tone={
               lastSafetyValidation.supervisorState === 'NOMINAL'
-                ? 'green'
+                ? 'nominal'
                 : lastSafetyValidation.supervisorState === 'SAFE_STOP_ENGAGED'
-                  ? 'red'
-                  : 'amber'
+                  ? 'critical'
+                  : 'caution'
             }
           />
-          <StatusRow
+          <MetricRow
+            compact
             label="Camera Health"
             value={`${perception.healthyCameraCount} / ${perception.totalCameraCount} HEALTHY`}
-            accent={perception.healthyCameraCount >= 6 ? 'green' : 'red'}
+            tone={perception.healthyCameraCount >= 6 ? 'nominal' : 'critical'}
           />
-          <StatusRow
+          <MetricRow
+            compact
             label="Decision Latency"
             value={museCalling ? 'QUERYING MUSE…' : `${lastDecisionLatencyMs} ms`}
           />
 
           {/* Safety Supervisor Invariants */}
-          <div className="mt-3 pt-2.5 border-t border-[#00F0FF]/18">
-            <div className="text-[10px] font-mono-num tracking-wider text-[#58B0BC] mb-1.5">
+          <div className="mt-3 pt-2.5 border-t border-alumni-cyan/18">
+            <div className="text-[10px] font-mono-num tracking-wider text-alumni-text-muted mb-1.5">
               SAFETY SUPERVISOR CHECKS
             </div>
             <div className="grid grid-cols-2 gap-1.5 text-[10px] font-mono-num">
@@ -713,8 +650,8 @@ export const Screen17DrivingVisualization: React.FC = () => {
                   key={String(name)}
                   className={`flex items-center justify-between px-2 py-1 rounded border ${
                     ok
-                      ? 'border-[#34D399]/30 bg-[#051B18] text-[#6EE7B7]'
-                      : 'border-[#F87171]/50 bg-[#230B0D] text-[#FCA5A5]'
+                      ? 'border-alumni-nominal/30 bg-alumni-nominal-bg text-alumni-nominal-soft'
+                      : 'border-alumni-critical/50 bg-alumni-critical-bg text-alumni-critical-soft'
                   }`}
                 >
                   <span>{String(name)}</span>
@@ -724,44 +661,38 @@ export const Screen17DrivingVisualization: React.FC = () => {
             </div>
           </div>
 
-          {/* Muse Decision Rationale */}
-          <div className="mt-3 p-2.5 rounded-lg bg-[#06161F] border border-[#00F0FF]/24">
-            <div className="text-[10px] font-mono-num text-[#00F0FF] mb-1">
-              MUSE RATIONALE ({lastDecision.source.toUpperCase()})
-            </div>
-            <p className="text-xs text-[#C6F4FA] leading-relaxed">{lastDecision.rationale}</p>
-          </div>
+          <CalloutBox
+            title={`MUSE RATIONALE (${lastDecision.source.toUpperCase()})`}
+            className="mt-3 text-alumni-text-strong"
+          >
+            {lastDecision.rationale}
+          </CalloutBox>
         </div>
 
         {/* Operator Actions */}
         <div className="mt-3 flex flex-col gap-1.5">
           {simStatus !== 'RUNNING' && (
-            <button
-              onClick={startSimulation}
-              className="w-full py-2 rounded-lg bg-[#00F0FF] hover:bg-[#5CF6FF] text-[#031015] font-display text-xs font-bold tracking-wider cursor-pointer"
-            >
+            <ActionButton variant="primary" size="md" fullWidth onClick={startSimulation}>
               START / RESUME SIMULATION
-            </button>
+            </ActionButton>
           )}
           <div className="grid grid-cols-2 gap-1.5">
-            <button
-              onClick={() => void requestManualMuseDecision('Operator visual inspection query')}
+            <ActionButton
+              variant="secondary"
+              size="md"
               disabled={museCalling}
-              className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#08222D] hover:bg-[#0D3445] border border-[#00F0FF]/50 text-[#00F0FF] font-display text-[11px] font-bold tracking-wider cursor-pointer disabled:opacity-50"
+              onClick={() => void requestManualMuseDecision('Operator visual inspection query')}
             >
               <Zap className="w-3.5 h-3.5" />
               QUERY MUSE
-            </button>
-            <button
-              onClick={triggerConflictNow}
-              className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#291307] hover:bg-[#3F1D0A] border border-[#F59E0B]/60 text-[#FBBF24] font-display text-[11px] font-bold tracking-wider cursor-pointer"
-            >
+            </ActionButton>
+            <ActionButton variant="caution" size="md" onClick={triggerConflictNow}>
               <AlertTriangle className="w-3.5 h-3.5" />
-              {scenarioId === 'san-francisco' ? 'CONFLICT' : 'EMERGENCY'}
-            </button>
+              BRIDGE HAZARD
+            </ActionButton>
           </div>
         </div>
-      </aside>
+      </Panel>
     </div>
   );
 };
@@ -781,6 +712,8 @@ export const Screen18Navigation: React.FC = () => {
     finishSimulation,
     stopSimulation,
     vehicle,
+    perception,
+    conflictActive,
     roadMemoryRecord,
     roadLedger,
     verifyRoadMemoryNow,
@@ -789,173 +722,264 @@ export const Screen18Navigation: React.FC = () => {
     setActiveScreen,
   } = useSimulation();
 
+  const [routeViewMode, setRouteViewMode] = useState<'BIRD_EYE_MAP' | 'THREE_SIM'>('BIRD_EYE_MAP');
+  const [liveRouteMeta, setLiveRouteMeta] = useState<LiveMapRouteMeta | null>(null);
+
   const progressPct = Math.min(
     100,
     Math.round((vehicle.distanceTraveledMeters / Math.max(1, scenarioDef.totalLengthMeters)) * 100)
   );
-  const remainingMeters = Math.max(0, scenarioDef.totalLengthMeters - vehicle.distanceTraveledMeters);
+  const totalRouteMeters = liveRouteMeta?.distanceMeters ?? scenarioDef.totalLengthMeters;
+  const remainingMeters = Math.max(0, totalRouteMeters * (1 - progressPct / 100));
   const remainingMiles = (remainingMeters / 1609.34).toFixed(2);
+  const remainingDurationMs =
+    liveRouteMeta && liveRouteMeta.durationMillis > 0
+      ? liveRouteMeta.durationMillis * (1 - progressPct / 100)
+      : 0;
+  const routeDurationMins =
+    liveRouteMeta && liveRouteMeta.durationMillis > 0
+      ? Math.max(1, Math.round(remainingDurationMs / 60000))
+      : null;
+
+  // Trip Summary calculations derived once Google Maps Routes API computes the route
+  const etaFormatted = liveRouteMeta
+    ? new Date(Date.now() + Math.max(60000, remainingDurationMs)).toLocaleTimeString([], {
+        hour: 'numeric',
+        minute: '2-digit',
+      })
+    : null;
+
+  const driveModeKwhPerMi =
+    vehicle.driveMode === 'ECO' ? 0.25 : vehicle.driveMode === 'SPORT' ? 0.34 : 0.29;
+  const totalMilesNum = totalRouteMeters / 1609.34;
+  const estBatteryKwh = totalMilesNum * driveModeKwhPerMi;
+  const estBatteryPct = Math.max(0.1, (estBatteryKwh / 68) * 100); // 68 kWh virtual Prelude pack
+  const projectedRangeAfterMi = Math.max(0, Math.round(vehicle.rangeMiles - Number(remainingMiles)));
+  const projectedBatteryAfterPct = Math.max(1, Math.round(vehicle.batteryPct - estBatteryPct));
+  const formattedRoadCondition = perception.roadCondition.replaceAll('_', ' ');
+  const roadHazardSummary = conflictActive
+    ? scenarioDef.conflictName
+    : perception.hazards.length > 0
+      ? perception.hazards[0]
+      : `Clear · ${scenarioDef.speedLimitMph} MPH limit`;
 
   return (
     <div className="grid grid-cols-12 gap-4 h-full">
-      {/* Left 7 Cols: 3D ROUTE VIEW */}
-      <section className="col-span-12 lg:col-span-7 alumni-panel p-3.5 flex flex-col min-h-0">
-        <PanelTitle
-          title="3D ROUTE VIEW"
-          right={
-            <span className="font-mono-num text-[10px] text-[#00F0FF]">
-              {roadMemoryRecord.corridorName}
-            </span>
-          }
-        />
-
-        <div className="relative flex-1 min-h-0 rounded-lg overflow-hidden border border-[#00F0FF]/30 bg-[#040D12]">
-          <ThreeViewportHost mode={{ kind: 'ROUTE_OVERVIEW' }} />
-
-          <div className="absolute top-3 left-3 bg-[#040D12]/90 border border-[#00F0FF]/35 rounded-lg px-3 py-2 pointer-events-none">
-            <div className="text-[10px] font-mono-num text-[#68C8D4]">DESTINATION</div>
-            <div className="font-display text-sm font-bold text-[#00F0FF]">
-              {scenarioDef.destinationLabel}
-            </div>
-            <div className="text-[11px] font-mono-num text-[#9BE8F0]">
-              {remainingMiles} MI REMAINING · {progressPct}% COMPLETE
-            </div>
-          </div>
-
-          <div className="absolute bottom-3 left-3 right-3 bg-[#040D12]/92 border border-[#00F0FF]/30 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              {simStatus === 'READY' || simStatus === 'FINISHED' || simStatus === 'SAFE_STOPPED' ? (
-                <button
-                  onClick={startSimulation}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-[#00F0FF] hover:bg-[#5CF6FF] text-[#031015] font-display text-xs font-bold cursor-pointer"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  START
-                </button>
-              ) : simStatus === 'RUNNING' ? (
-                <button
-                  onClick={pauseSimulation}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-[#08222D] border border-[#00F0FF]/50 text-[#00F0FF] font-display text-xs font-bold cursor-pointer"
-                >
-                  <Pause className="w-3.5 h-3.5" />
-                  PAUSE
-                </button>
-              ) : (
-                <button
-                  onClick={resumeSimulation}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded bg-[#00F0FF] text-[#031015] font-display text-xs font-bold cursor-pointer"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  RESUME
-                </button>
-              )}
-
-              <button
-                onClick={finishSimulation}
-                className="px-3 py-1 rounded bg-[#071C26] hover:bg-[#0D2E3D] border border-[#00F0FF]/35 text-[#9BE8F0] font-display text-xs font-semibold cursor-pointer"
-              >
-                FINISH
-              </button>
-              <button
-                onClick={stopSimulation}
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#071720] border border-[#00F0FF]/25 text-[#7BD5E0] font-display text-xs cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" />
-                RESET
-              </button>
-            </div>
-
-            <button
-              onClick={() => void requestManualMuseDecision('Navigation route-goal context sync')}
-              className="px-2.5 py-1 rounded bg-[#07212B] hover:bg-[#0E3645] border border-[#00F0FF]/50 text-[#00F0FF] font-mono-num text-[11px] cursor-pointer"
-            >
-              SYNC ROUTE TO MUSE
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* Right 5 Cols: Stacked ROUTE + GUIDANCE Panels (preserving PDF hierarchy) */}
-      <div className="col-span-12 lg:col-span-5 flex flex-col gap-3.5 min-h-0">
-        {/* ROUTE Panel */}
-        <section className="alumni-panel p-3.5 flex flex-col shrink-0">
-          <PanelTitle
-            title="ROUTE"
+      {/* Left 7 Cols: 3D ROUTE VIEW + Post-Calculation TRIP SUMMARY */}
+      <div className="col-span-12 lg:col-span-7 flex flex-col gap-3.5 min-h-0">
+        <Panel className="flex-1 flex flex-col min-h-0">
+          <PanelHeader
+            title="3D ROUTE VIEW"
             right={
-              <span className="font-mono-num text-[10px] text-[#34D399]">
-                {roadMemoryRecord.verified ? 'MANIFEST VERIFIED' : 'CHECK FAILED'}
-              </span>
+              <>
+                <ActionButton
+                  size="xs"
+                  active={routeViewMode === 'BIRD_EYE_MAP'}
+                  onClick={() => setRouteViewMode('BIRD_EYE_MAP')}
+                >
+                  <MapIcon className="w-3 h-3" />
+                  BIRD&apos;S EYE MAP
+                </ActionButton>
+                <ActionButton
+                  size="xs"
+                  active={routeViewMode === 'THREE_SIM'}
+                  onClick={() => setRouteViewMode('THREE_SIM')}
+                >
+                  3D SIM
+                </ActionButton>
+              </>
             }
           />
 
-          {/* Scenario Selection */}
-          <div className="grid grid-cols-2 gap-2 mb-2.5">
-            <button
-              onClick={() => selectScenario('san-francisco')}
-              className={`p-2 rounded-lg border text-left transition-colors cursor-pointer ${
-                scenarioId === 'san-francisco'
-                  ? 'bg-[#00F0FF]/14 border-[#00F0FF] text-[#E6FEFF]'
-                  : 'bg-[#06131A] border-[#00F0FF]/22 text-[#7ACDD8] hover:border-[#00F0FF]/60'
-              }`}
-            >
-              <div className="font-display text-xs font-bold text-[#00F0FF]">01 · SAN FRANCISCO</div>
-              <div className="text-[10px] text-[#8CDCE6] mt-0.5">Golden Gate Bridge · 45 MPH</div>
-            </button>
-            <button
-              onClick={() => selectScenario('new-york')}
-              className={`p-2 rounded-lg border text-left transition-colors cursor-pointer ${
-                scenarioId === 'new-york'
-                  ? 'bg-[#00F0FF]/14 border-[#00F0FF] text-[#E6FEFF]'
-                  : 'bg-[#06131A] border-[#00F0FF]/22 text-[#7ACDD8] hover:border-[#00F0FF]/60'
-              }`}
-            >
-              <div className="font-display text-xs font-bold text-[#00F0FF]">02 · NEW YORK CITY</div>
-              <div className="text-[10px] text-[#8CDCE6] mt-0.5">Midtown Manhattan · 25 MPH</div>
-            </button>
+          <div className="relative flex-1 min-h-0 rounded-lg overflow-hidden border border-alumni-cyan/30 bg-alumni-rail">
+            {routeViewMode === 'BIRD_EYE_MAP' ? (
+              <BirdEyeMapViewport
+                defaultView="ROUTE_OVERVIEW"
+                onRouteMetaChange={setLiveRouteMeta}
+              />
+            ) : (
+              <ThreeViewportHost mode={{ kind: 'ROUTE_OVERVIEW' }} />
+            )}
+
+            <div className="absolute top-3 left-3 z-10 bg-alumni-rail/92 border border-alumni-cyan/35 rounded-lg px-3 py-2 pointer-events-none">
+              <div className="text-[10px] font-mono-num text-alumni-text-muted">DESTINATION</div>
+              <div className="font-display text-sm font-bold text-alumni-cyan">
+                {scenarioDef.destinationLabel}
+              </div>
+              <div className="text-[11px] font-mono-num text-alumni-text">
+                {remainingMiles} MI REMAINING · {progressPct}% COMPLETE
+                {routeDurationMins ? ` · ~${routeDurationMins} MIN` : ''}
+              </div>
+            </div>
+
+            <div className="absolute bottom-3 left-3 right-3 z-10 bg-alumni-rail/94 border border-alumni-cyan/30 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {simStatus === 'READY' || simStatus === 'FINISHED' || simStatus === 'SAFE_STOPPED' ? (
+                  <ActionButton variant="primary" size="sm" onClick={startSimulation}>
+                    <Play className="w-3.5 h-3.5" />
+                    START
+                  </ActionButton>
+                ) : simStatus === 'RUNNING' ? (
+                  <ActionButton variant="secondary" size="sm" onClick={pauseSimulation}>
+                    <Pause className="w-3.5 h-3.5" />
+                    PAUSE
+                  </ActionButton>
+                ) : (
+                  <ActionButton variant="primary" size="sm" onClick={resumeSimulation}>
+                    <Play className="w-3.5 h-3.5" />
+                    RESUME
+                  </ActionButton>
+                )}
+
+                <ActionButton variant="ghost" size="sm" onClick={finishSimulation}>
+                  FINISH
+                </ActionButton>
+                <ActionButton variant="ghost" size="sm" onClick={stopSimulation}>
+                  <RotateCcw className="w-3 h-3" />
+                  RESET
+                </ActionButton>
+              </div>
+
+              <ActionButton
+                variant="secondary"
+                size="xs"
+                onClick={() => void requestManualMuseDecision('Navigation route-goal context sync')}
+              >
+                SYNC ROUTE TO MUSE
+              </ActionButton>
+            </div>
+          </div>
+        </Panel>
+
+        {/* TRIP SUMMARY Panel — populates once Google Maps route calculation completes */}
+        {liveRouteMeta && (
+          <Panel className="shrink-0">
+            <PanelHeader
+              title="TRIP SUMMARY"
+              right={
+                <StatusLabel tone={conflictActive ? 'caution' : 'nominal'}>
+                  {conflictActive ? 'ADVISORY ACTIVE' : 'ROUTE CALCULATED'}
+                </StatusLabel>
+              }
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <SubCard className="p-2.5">
+                <div className="flex items-center gap-1.5 text-[10px] font-mono-num text-alumni-text-muted">
+                  <Clock className="w-3.5 h-3.5 text-alumni-cyan shrink-0" />
+                  <span>ESTIMATED ARRIVAL</span>
+                </div>
+                <div className="font-display text-lg font-bold text-alumni-cyan font-mono-num mt-1 leading-tight">
+                  {etaFormatted}
+                </div>
+                <div className="text-[10px] font-mono-num text-alumni-text-secondary mt-0.5 truncate">
+                  {routeDurationMins ?? 1} MIN · {remainingMiles} MI LEFT
+                </div>
+              </SubCard>
+
+              <SubCard className="p-2.5">
+                <div className="flex items-center gap-1.5 text-[10px] font-mono-num text-alumni-text-muted">
+                  <BatteryCharging className="w-3.5 h-3.5 text-alumni-nominal shrink-0" />
+                  <span>BATTERY CONSUMPTION</span>
+                </div>
+                <div className="font-display text-lg font-bold text-alumni-nominal font-mono-num mt-1 leading-tight">
+                  {estBatteryKwh.toFixed(2)} kWh
+                </div>
+                <div className="text-[10px] font-mono-num text-alumni-text-secondary mt-0.5 truncate">
+                  ~{estBatteryPct.toFixed(1)}% USE · {projectedBatteryAfterPct}% ({projectedRangeAfterMi} MI) LEFT
+                </div>
+              </SubCard>
+
+              <SubCard className="p-2.5">
+                <div className="flex items-center gap-1.5 text-[10px] font-mono-num text-alumni-text-muted">
+                  <CloudSun
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      conflictActive ? 'text-alumni-caution' : 'text-alumni-cyan'
+                    }`}
+                  />
+                  <span>ROAD CONDITIONS</span>
+                </div>
+                <div
+                  className={`font-display text-sm font-bold mt-1 leading-tight truncate ${
+                    conflictActive ? 'text-alumni-caution' : 'text-alumni-text-strong'
+                  }`}
+                >
+                  {formattedRoadCondition}
+                </div>
+                <div className="text-[10px] font-mono-num text-alumni-text-secondary mt-1 truncate">
+                  {roadHazardSummary}
+                </div>
+              </SubCard>
+            </div>
+          </Panel>
+        )}
+      </div>
+
+      {/* Right 5 Cols: Stacked ROUTE + GUIDANCE Panels */}
+      <div className="col-span-12 lg:col-span-5 flex flex-col gap-3.5 min-h-0">
+        <Panel className="flex flex-col shrink-0">
+          <PanelHeader
+            title="ROUTE"
+            right={
+              <StatusLabel tone={roadMemoryRecord.verified ? 'nominal' : 'critical'}>
+                {roadMemoryRecord.verified ? 'MANIFEST VERIFIED' : 'CHECK FAILED'}
+              </StatusLabel>
+            }
+          />
+
+          <div className="mb-2.5 p-2.5 rounded-lg border border-alumni-cyan/40 bg-alumni-cyan/8 text-left">
+            <div className="font-display text-xs font-bold text-alumni-cyan">
+              OAKLAND MARATHON → SAN FRANCISCO BAY BRIDGE → FISHERMAN&apos;S WHARF
+            </div>
+            <div className="text-[10px] text-alumni-text-secondary mt-0.5">
+              I-80 Westbound · 50 MPH · Private Blockchain Map Verified Corridor
+            </div>
           </div>
 
-          <StatusRow label="Origin" value={scenarioDef.originLabel} />
-          <StatusRow label="Destination" value={scenarioDef.destinationLabel} accent="cyan" />
-          <StatusRow
+          <MetricRow compact label="Origin" value={scenarioDef.originLabel} />
+          <MetricRow compact label="Destination" value={scenarioDef.destinationLabel} tone="cyan" />
+          <MetricRow
+            compact
             label="Distance & Progress"
-            value={`${Math.round(vehicle.distanceTraveledMeters)}m / ${scenarioDef.totalLengthMeters}m (${progressPct}%)`}
+            value={`${Math.round(vehicle.distanceTraveledMeters)}m / ${Math.round(totalRouteMeters)}m (${progressPct}%)`}
           />
-          <StatusRow
+          {liveRouteMeta && (
+            <MetricRow
+              compact
+              label="Google Routes API"
+              value={`${(liveRouteMeta.distanceMeters / 1609.34).toFixed(2)} mi · ${routeDurationMins ?? 1} min (${liveRouteMeta.pointCount} pts)`}
+              tone="nominal"
+            />
+          )}
+          <MetricRow
+            compact
             label="Road-Memory Hash"
-            value={roadMemoryRecord.contentHash.slice(0, 22) + '…'}
-            accent="green"
+            value={`${roadMemoryRecord.contentHash.slice(0, 22)}…`}
+            tone="nominal"
           />
 
           <div className="mt-2 flex items-center justify-between gap-2">
-            <span className="text-[10px] font-mono-num text-[#58B0BC]">
+            <span className="text-[10px] font-mono-num text-alumni-text-muted">
               LOCAL LEDGER: {roadLedger.length} VERIFIED ENTRIES
             </span>
             <div className="flex items-center gap-1.5">
-              <button
-                onClick={verifyRoadMemoryNow}
-                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#07202A] hover:bg-[#0D3240] border border-[#00F0FF]/45 text-[#00F0FF] text-[10px] font-mono-num cursor-pointer"
-              >
+              <ActionButton size="xs" variant="secondary" onClick={verifyRoadMemoryNow}>
                 <ShieldCheck className="w-3 h-3" />
                 RE-VERIFY
-              </button>
-              <button
-                onClick={() => setActiveScreen(14)}
-                className="px-2.5 py-1 rounded bg-[#06141C] border border-[#00F0FF]/25 text-[#87DCE5] text-[10px] font-mono-num cursor-pointer"
-              >
+              </ActionButton>
+              <ActionButton size="xs" variant="ghost" onClick={() => setActiveScreen(14)}>
                 INSPECT TRACE
-              </button>
+              </ActionButton>
             </div>
           </div>
-        </section>
+        </Panel>
 
-        {/* GUIDANCE Panel */}
-        <section className="alumni-panel p-3.5 flex-1 flex flex-col min-h-0">
-          <PanelTitle
+        <Panel className="flex-1 flex flex-col min-h-0">
+          <PanelHeader
             title="GUIDANCE"
             right={
-              <span className="font-mono-num text-[10px] text-[#00F0FF]">
+              <StatusLabel tone="cyan">
                 ACTIVE: {lastDecision.maneuver.replaceAll('_', ' ')}
-              </span>
+              </StatusLabel>
             }
           />
           <div className="flex-1 overflow-y-auto alumni-scroll space-y-1.5 pr-1">
@@ -971,17 +995,21 @@ export const Screen18Navigation: React.FC = () => {
                   key={wp.id}
                   className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-xs ${
                     isNext
-                      ? 'bg-[#00F0FF]/12 border-[#00F0FF]/65 text-[#E8FEFF]'
+                      ? 'bg-alumni-cyan/12 border-alumni-cyan/65 text-alumni-text-strong'
                       : passed
-                        ? 'bg-[#051218] border-[#00F0FF]/14 text-[#4B8D98]'
-                        : 'bg-[#06141C] border-[#00F0FF]/22 text-[#8CE6F0]'
+                        ? 'bg-alumni-surface border-alumni-cyan/14 text-alumni-text-dim'
+                        : 'bg-alumni-surface-elevated border-alumni-cyan/22 text-alumni-text'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     {passed ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-alumni-nominal shrink-0" />
                     ) : (
-                      <MapPin className={`w-3.5 h-3.5 shrink-0 ${isNext ? 'text-[#00F0FF]' : 'text-[#55A8B5]'}`} />
+                      <MapPin
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          isNext ? 'text-alumni-cyan' : 'text-alumni-text-muted'
+                        }`}
+                      />
                     )}
                     <div className="min-w-0">
                       <div className="font-semibold truncate">{wp.label}</div>
@@ -997,7 +1025,7 @@ export const Screen18Navigation: React.FC = () => {
               );
             })}
           </div>
-        </section>
+        </Panel>
       </div>
     </div>
   );
@@ -1027,96 +1055,117 @@ export const Screen19Parking: React.FC<{
   const activeCam = parkingView === '360' ? null : cameras.find((c) => c.id === camMap[parkingView]);
   const prox = perception.proximity;
 
-  const zoneColor = (ft: number) =>
-    ft < 6 ? '#F87171' : ft < 14 ? '#F59E0B' : '#00F0FF';
-
   return (
     <div className="grid grid-cols-12 gap-4 h-full">
-      {/* Main SURROUND VIEW Panel */}
-      <section className="col-span-12 lg:col-span-8 alumni-panel p-3.5 flex flex-col min-h-0">
-        <PanelTitle
+      <Panel className="col-span-12 lg:col-span-8 flex flex-col min-h-0">
+        <PanelHeader
           title="SURROUND VIEW"
           right={
-            <div className="flex items-center gap-1.5">
+            <>
               {(['360', 'FRONT', 'REAR', 'LEFT', 'RIGHT'] as const).map((v) => (
-                <button
+                <ActionButton
                   key={v}
+                  size="xs"
+                  active={parkingView === v}
                   onClick={() => setParkingView(v)}
-                  className={`px-2.5 py-0.5 rounded text-[10px] font-display font-bold tracking-wider border cursor-pointer ${
-                    parkingView === v
-                      ? 'bg-[#00F0FF] text-[#031015] border-[#00F0FF]'
-                      : 'border-[#00F0FF]/30 text-[#7ADBE5] hover:border-[#00F0FF]'
-                  }`}
                 >
                   {v === '360' ? '360° TOP' : v}
-                </button>
+                </ActionButton>
               ))}
-            </div>
+            </>
           }
         />
 
-        <div className="relative flex-1 min-h-0 rounded-lg overflow-hidden border border-[#00F0FF]/30 bg-[#040D12]">
+        <div className="relative flex-1 min-h-0 rounded-lg overflow-hidden border border-alumni-cyan/30 bg-alumni-rail">
           <ThreeViewportHost mode={mode} />
 
-          {/* Proximity Arc Overlay when in 360° Surround View */}
           {parkingView === '360' && (
-            <svg
-              className="absolute inset-0 w-full h-full pointer-events-none"
-              viewBox="0 0 800 450"
-            >
-              {/* Concentric virtual proximity rings around center Prelude */}
-              <ellipse cx="400" cy="225" rx="92" ry="145" fill="none" stroke="#00F0FF" strokeOpacity="0.28" strokeDasharray="6 6" />
-              <ellipse cx="400" cy="225" rx="145" ry="200" fill="none" stroke="#00F0FF" strokeOpacity="0.16" />
-              {/* Directional proximity arcs */}
-              <path d="M 340 85 Q 400 58 460 85" fill="none" stroke={zoneColor(prox.frontFt)} strokeWidth="4" />
-              <path d="M 340 365 Q 400 392 460 365" fill="none" stroke={zoneColor(prox.rearFt)} strokeWidth="4" />
-              <path d="M 305 160 Q 275 225 305 290" fill="none" stroke={zoneColor(prox.leftFt)} strokeWidth="4" />
-              <path d="M 495 160 Q 525 225 495 290" fill="none" stroke={zoneColor(prox.rightFt)} strokeWidth="4" />
+            <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 800 450">
+              <ellipse
+                cx="400"
+                cy="225"
+                rx="92"
+                ry="145"
+                fill="none"
+                stroke={ALUMNI_COLORS.cyan}
+                strokeOpacity="0.28"
+                strokeDasharray="6 6"
+              />
+              <ellipse
+                cx="400"
+                cy="225"
+                rx="145"
+                ry="200"
+                fill="none"
+                stroke={ALUMNI_COLORS.cyan}
+                strokeOpacity="0.16"
+              />
+              <path d="M 340 85 Q 400 58 460 85" fill="none" stroke={getProximityHex(prox.frontFt)} strokeWidth="4" />
+              <path d="M 340 365 Q 400 392 460 365" fill="none" stroke={getProximityHex(prox.rearFt)} strokeWidth="4" />
+              <path d="M 305 160 Q 275 225 305 290" fill="none" stroke={getProximityHex(prox.leftFt)} strokeWidth="4" />
+              <path d="M 495 160 Q 525 225 495 290" fill="none" stroke={getProximityHex(prox.rightFt)} strokeWidth="4" />
 
-              <text x="400" y="50" textAnchor="middle" fill={zoneColor(prox.frontFt)} fontSize="13" fontFamily="JetBrains Mono" fontWeight="700">
+              <text x="400" y="50" textAnchor="middle" fill={getProximityHex(prox.frontFt)} fontSize="13" fontFamily="JetBrains Mono" fontWeight="700">
                 FRONT {prox.frontFt} FT
               </text>
-              <text x="400" y="412" textAnchor="middle" fill={zoneColor(prox.rearFt)} fontSize="13" fontFamily="JetBrains Mono" fontWeight="700">
+              <text x="400" y="412" textAnchor="middle" fill={getProximityHex(prox.rearFt)} fontSize="13" fontFamily="JetBrains Mono" fontWeight="700">
                 REAR {prox.rearFt} FT
               </text>
-              <text x="230" y="229" textAnchor="end" fill={zoneColor(prox.leftFt)} fontSize="13" fontFamily="JetBrains Mono" fontWeight="700">
+              <text x="230" y="229" textAnchor="end" fill={getProximityHex(prox.leftFt)} fontSize="13" fontFamily="JetBrains Mono" fontWeight="700">
                 L {prox.leftFt} FT
               </text>
-              <text x="570" y="229" textAnchor="start" fill={zoneColor(prox.rightFt)} fontSize="13" fontFamily="JetBrains Mono" fontWeight="700">
+              <text x="570" y="229" textAnchor="start" fill={getProximityHex(prox.rightFt)} fontSize="13" fontFamily="JetBrains Mono" fontWeight="700">
                 R {prox.rightFt} FT
               </text>
             </svg>
           )}
 
-          <div className="absolute top-3 left-3 bg-[#040D12]/90 border border-[#00F0FF]/35 rounded-lg px-3 py-1.5 pointer-events-none">
-            <div className="font-mono-num text-[11px] font-semibold text-[#00F0FF]">
+          <div className="absolute top-3 left-3 bg-alumni-rail/92 border border-alumni-cyan/35 rounded-lg px-3 py-1.5 pointer-events-none">
+            <div className="font-mono-num text-[11px] font-semibold text-alumni-cyan">
               {activeCam ? `${activeCam.id} · ${activeCam.label.toUpperCase()}` : 'SYNTHESIZED 360° SURROUND VIEW'}
             </div>
-            <div className="font-mono-num text-[10px] text-[#7BD9E3]">
+            <div className="font-mono-num text-[10px] text-alumni-text-secondary">
               {activeCam
                 ? `FOV ${activeCam.fovDeg}° · ${activeCam.resolution} · HEALTH ${activeCam.health}`
                 : 'STITCHED FROM FRONT, REAR, LEFT & RIGHT VIRTUAL CAMERAS'}
             </div>
           </div>
         </div>
-      </section>
+      </Panel>
 
-      {/* Right Panel: ASSIST & PROXIMITY TELEMETRY */}
-      <aside className="col-span-12 lg:col-span-4 alumni-panel p-3.5 flex flex-col justify-between min-h-0 overflow-y-auto alumni-scroll">
+      <Panel
+        as="aside"
+        className="col-span-12 lg:col-span-4 flex flex-col justify-between min-h-0 overflow-y-auto alumni-scroll"
+      >
         <div>
-          <PanelTitle title="PARKING ASSIST" />
+          <PanelHeader title="PARKING ASSIST" />
 
-          <StatusRow
+          <MetricRow
+            compact
             label="Parking Assist Status"
             value={vehicle.speedMph < 8 ? 'READY / ACTIVE MONITORING' : 'STANDBY (> 8 MPH)'}
-            accent={vehicle.speedMph < 8 ? 'green' : 'cyan'}
+            tone={vehicle.speedMph < 8 ? 'nominal' : 'cyan'}
           />
-          <StatusRow label="Selected View" value={parkingView === '360' ? '360° Surround' : `${parkingView} Camera`} accent="cyan" />
-          <StatusRow label="Nearest Obstacle Zone" value={prox.nearestZone} accent={prox.nearestZone === 'CLEAR' ? 'green' : 'amber'} />
-          <StatusRow label="Safety Supervisor" value={lastSafetyValidation.supervisorState.replaceAll('_', ' ')} />
+          <MetricRow
+            compact
+            label="Selected View"
+            value={parkingView === '360' ? '360° Surround' : `${parkingView} Camera`}
+            tone="cyan"
+          />
+          <MetricRow
+            compact
+            label="Nearest Obstacle Zone"
+            value={prox.nearestZone}
+            tone={prox.nearestZone === 'CLEAR' ? 'nominal' : 'caution'}
+          />
+          <MetricRow
+            compact
+            label="Safety Supervisor"
+            value={lastSafetyValidation.supervisorState.replaceAll('_', ' ')}
+          />
 
-          <div className="mt-3 pt-2.5 border-t border-[#00F0FF]/18">
-            <div className="text-[10px] font-mono-num tracking-wider text-[#58B0BC] mb-2">
+          <div className="mt-3 pt-2.5 border-t border-alumni-cyan/18">
+            <div className="text-[10px] font-mono-num tracking-wider text-alumni-text-muted mb-2">
               VIRTUAL PROXIMITY SENSORS (CAMERA-DERIVED)
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -1126,30 +1175,24 @@ export const Screen19Parking: React.FC<{
                 { label: 'LEFT SIDE', ft: prox.leftFt },
                 { label: 'RIGHT SIDE', ft: prox.rightFt },
               ].map((item) => (
-                <div
-                  key={item.label}
-                  className="p-2.5 rounded-lg bg-[#06141C] border border-[#00F0FF]/24"
-                >
-                  <div className="text-[10px] font-mono-num text-[#5CB2BE]">{item.label}</div>
+                <SubCard key={item.label} className="p-2.5">
+                  <div className="text-[10px] font-mono-num text-alumni-text-muted">{item.label}</div>
                   <div
                     className="font-display text-xl font-bold font-mono-num mt-0.5"
-                    style={{ color: zoneColor(item.ft) }}
+                    style={{ color: getProximityHex(item.ft) }}
                   >
                     {item.ft.toFixed(1)} <span className="text-xs">FT</span>
                   </div>
-                </div>
+                </SubCard>
               ))}
             </div>
           </div>
         </div>
 
-        <div className="mt-3 p-2.5 rounded-lg bg-[#06161F] border border-[#00F0FF]/22 text-[11px] text-[#78CDD8]">
-          <div className="font-display font-semibold text-[#00F0FF] text-[11px] mb-0.5">
-            MVP SCOPE NOTE
-          </div>
+        <CalloutBox title="MVP SCOPE NOTE" className="mt-3">
           Demonstrates live multi-camera surround selection and virtual proximity visualization. Automated parking actuation is deferred post-December 2 milestone.
-        </div>
-      </aside>
+        </CalloutBox>
+      </Panel>
     </div>
   );
 };
@@ -1162,64 +1205,70 @@ export const Screen20Cabin: React.FC = () => {
 
   return (
     <div className="grid grid-cols-12 gap-4 h-full">
-      <section className="col-span-12 md:col-span-6 alumni-panel p-4 flex flex-col justify-between">
+      <Panel padding="lg" className="col-span-12 md:col-span-6 flex flex-col justify-between">
         <div>
-          <PanelTitle title="CLIMATE & SEATS" right={<span className="font-mono-num text-[10px] text-[#58B0BC]">DEMO VALUES</span>} />
+          <PanelHeader
+            title="CLIMATE & SEATS"
+            right={<StatusLabel tone="muted">DEMO VALUES</StatusLabel>}
+          />
           <div className="grid grid-cols-2 gap-3 mt-2">
-            <div className="p-3 rounded-lg bg-[#06141C] border border-[#00F0FF]/22">
-              <div className="text-[10px] font-mono-num text-[#5CB2BE]">DRIVER ZONE</div>
-              <div className="font-display text-3xl font-bold text-[#00F0FF] font-mono-num my-1">
+            <SubCard>
+              <div className="text-[10px] font-mono-num text-alumni-text-muted">DRIVER ZONE</div>
+              <div className="font-display text-3xl font-bold text-alumni-cyan font-mono-num my-1">
                 {cabin.driverTempF}°F
               </div>
-              <div className="flex gap-2">
-                <button
+              <div className="grid grid-cols-2 gap-2">
+                <ActionButton
+                  size="xs"
                   onClick={() => setCabin((c) => ({ ...c, driverTempF: Math.max(60, c.driverTempF - 1) }))}
-                  className="flex-1 py-1 rounded border border-[#00F0FF]/35 text-xs font-mono-num hover:bg-[#00F0FF]/15 cursor-pointer"
                 >
                   −
-                </button>
-                <button
+                </ActionButton>
+                <ActionButton
+                  size="xs"
                   onClick={() => setCabin((c) => ({ ...c, driverTempF: Math.min(82, c.driverTempF + 1) }))}
-                  className="flex-1 py-1 rounded border border-[#00F0FF]/35 text-xs font-mono-num hover:bg-[#00F0FF]/15 cursor-pointer"
                 >
                   +
-                </button>
+                </ActionButton>
               </div>
-            </div>
+            </SubCard>
 
-            <div className="p-3 rounded-lg bg-[#06141C] border border-[#00F0FF]/22">
-              <div className="text-[10px] font-mono-num text-[#5CB2BE]">PASSENGER ZONE</div>
-              <div className="font-display text-3xl font-bold text-[#00F0FF] font-mono-num my-1">
+            <SubCard>
+              <div className="text-[10px] font-mono-num text-alumni-text-muted">PASSENGER ZONE</div>
+              <div className="font-display text-3xl font-bold text-alumni-cyan font-mono-num my-1">
                 {cabin.passengerTempF}°F
               </div>
-              <div className="flex gap-2">
-                <button
+              <div className="grid grid-cols-2 gap-2">
+                <ActionButton
+                  size="xs"
                   onClick={() => setCabin((c) => ({ ...c, passengerTempF: Math.max(60, c.passengerTempF - 1) }))}
-                  className="flex-1 py-1 rounded border border-[#00F0FF]/35 text-xs font-mono-num hover:bg-[#00F0FF]/15 cursor-pointer"
                 >
                   −
-                </button>
-                <button
+                </ActionButton>
+                <ActionButton
+                  size="xs"
                   onClick={() => setCabin((c) => ({ ...c, passengerTempF: Math.min(82, c.passengerTempF + 1) }))}
-                  className="flex-1 py-1 rounded border border-[#00F0FF]/35 text-xs font-mono-num hover:bg-[#00F0FF]/15 cursor-pointer"
                 >
                   +
-                </button>
+                </ActionButton>
               </div>
-            </div>
+            </SubCard>
           </div>
 
           <div className="mt-4">
-            <div className="text-[10px] font-mono-num text-[#58B0BC] mb-1.5">SEAT MEMORY PROFILE</div>
+            <div className="text-[10px] font-mono-num text-alumni-text-muted mb-1.5">
+              SEAT MEMORY PROFILE
+            </div>
             <div className="grid grid-cols-1 gap-1.5">
               {(['Owner — Prelude Sport', 'Comfort Touring', 'Guest'] as const).map((prof) => (
                 <button
                   key={prof}
+                  type="button"
                   onClick={() => setCabin((c) => ({ ...c, seatProfile: prof }))}
-                  className={`px-3 py-2 rounded-lg border text-left text-xs font-medium cursor-pointer ${
+                  className={`px-3 py-2 rounded-lg border text-left text-xs font-medium cursor-pointer transition-colors ${
                     cabin.seatProfile === prof
-                      ? 'bg-[#00F0FF]/15 border-[#00F0FF] text-[#E6FEFF]'
-                      : 'bg-[#06131A] border-[#00F0FF]/20 text-[#7AD2DC]'
+                      ? 'bg-alumni-cyan/15 border-alumni-cyan text-alumni-text-strong'
+                      : 'bg-alumni-surface-elevated border-alumni-cyan/20 text-alumni-text-secondary hover:border-alumni-cyan/50'
                   }`}
                 >
                   {prof}
@@ -1228,22 +1277,26 @@ export const Screen20Cabin: React.FC = () => {
             </div>
           </div>
         </div>
-      </section>
+      </Panel>
 
-      <section className="col-span-12 md:col-span-6 alumni-panel p-4 flex flex-col justify-between">
+      <Panel padding="lg" className="col-span-12 md:col-span-6 flex flex-col justify-between">
         <div>
-          <PanelTitle title="AUDIO & AMBIENT CABIN" right={<span className="font-mono-num text-[10px] text-[#58B0BC]">HONDA PRELUDE</span>} />
+          <PanelHeader
+            title="AUDIO & AMBIENT CABIN"
+            right={<StatusLabel tone="muted">HONDA PRELUDE</StatusLabel>}
+          />
           <div className="mb-4">
-            <div className="text-[10px] font-mono-num text-[#58B0BC] mb-1.5">MEDIA SOURCE</div>
+            <div className="text-[10px] font-mono-num text-alumni-text-muted mb-1.5">MEDIA SOURCE</div>
             <div className="grid grid-cols-1 gap-1.5">
               {(['ALUMNI Spatial Audio', 'Bluetooth Media', 'Muted'] as const).map((src) => (
                 <button
                   key={src}
+                  type="button"
                   onClick={() => setCabin((c) => ({ ...c, audioSource: src }))}
-                  className={`px-3 py-2 rounded-lg border text-left text-xs font-medium cursor-pointer ${
+                  className={`px-3 py-2 rounded-lg border text-left text-xs font-medium cursor-pointer transition-colors ${
                     cabin.audioSource === src
-                      ? 'bg-[#00F0FF]/15 border-[#00F0FF] text-[#E6FEFF]'
-                      : 'bg-[#06131A] border-[#00F0FF]/20 text-[#7AD2DC]'
+                      ? 'bg-alumni-cyan/15 border-alumni-cyan text-alumni-text-strong'
+                      : 'bg-alumni-surface-elevated border-alumni-cyan/20 text-alumni-text-secondary hover:border-alumni-cyan/50'
                   }`}
                 >
                   {src}
@@ -1253,16 +1306,19 @@ export const Screen20Cabin: React.FC = () => {
           </div>
 
           <div>
-            <div className="text-[10px] font-mono-num text-[#58B0BC] mb-1.5">CABIN ILLUMINATION</div>
+            <div className="text-[10px] font-mono-num text-alumni-text-muted mb-1.5">
+              CABIN ILLUMINATION
+            </div>
             <div className="grid grid-cols-1 gap-1.5">
               {(['Cyan Pulse (Static)', 'Midnight Stealth', 'Amber Horizon'] as const).map((theme) => (
                 <button
                   key={theme}
+                  type="button"
                   onClick={() => setCabin((c) => ({ ...c, ambientTheme: theme }))}
-                  className={`px-3 py-2 rounded-lg border text-left text-xs font-medium cursor-pointer ${
+                  className={`px-3 py-2 rounded-lg border text-left text-xs font-medium cursor-pointer transition-colors ${
                     cabin.ambientTheme === theme
-                      ? 'bg-[#00F0FF]/15 border-[#00F0FF] text-[#E6FEFF]'
-                      : 'bg-[#06131A] border-[#00F0FF]/20 text-[#7AD2DC]'
+                      ? 'bg-alumni-cyan/15 border-alumni-cyan text-alumni-text-strong'
+                      : 'bg-alumni-surface-elevated border-alumni-cyan/20 text-alumni-text-secondary hover:border-alumni-cyan/50'
                   }`}
                 >
                   {theme}
@@ -1272,10 +1328,10 @@ export const Screen20Cabin: React.FC = () => {
           </div>
         </div>
 
-        <div className="p-2.5 rounded-lg bg-[#06161F] border border-[#00F0FF]/20 text-[11px] text-[#78CDD8]">
+        <CalloutBox>
           Cabin telemetry reflects demonstrative Honda Prelude interior presets while background 3D simulation continues uninterrupted.
-        </div>
-      </section>
+        </CalloutBox>
+      </Panel>
     </div>
   );
 };

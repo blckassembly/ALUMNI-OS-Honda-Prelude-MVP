@@ -1,4 +1,4 @@
-export type ScenarioId = 'san-francisco' | 'new-york';
+export type ScenarioId = 'san-francisco';
 
 export interface LaneRecord {
   laneIndex: number;
@@ -7,6 +7,21 @@ export interface LaneRecord {
   markingLeft: 'SOLID_YELLOW' | 'DASHED_WHITE' | 'SOLID_WHITE';
   markingRight: 'DASHED_WHITE' | 'SOLID_WHITE' | 'CURB';
   speedLimitMph: number;
+}
+
+export interface BlockchainMapMarker {
+  index: number;
+  blockHeight: number;
+  mileLabel: string;
+  corridorMeters: number;
+  locationLabel: string;
+  priorCarAction: string;
+  priorCarSpeedMph: number;
+  fleetConfirmations: number;
+  blockHash: string;
+  parentHash: string;
+  verifiedByEgo: boolean;
+  verifiedAtIso?: string;
 }
 
 export interface RoadMemoryRecord {
@@ -30,11 +45,17 @@ export interface RoadObservationEntry {
   timestampIso: string;
   scenarioId: ScenarioId;
   recordId: string;
-  eventType: 'MANIFEST_VERIFIED' | 'LANE_GEOMETRY_CHECK' | 'HAZARD_OBSERVED' | 'SIGNAL_SYNC' | 'ROUTE_COMPLETED';
+  eventType:
+    | 'MANIFEST_VERIFIED'
+    | 'BLOCKCHAIN_MARKER_VERIFIED'
+    | 'LANE_GEOMETRY_CHECK'
+    | 'HAZARD_OBSERVED'
+    | 'SIGNAL_SYNC'
+    | 'ROUTE_COMPLETED';
   summary: string;
   previousHash: string;
   entryHash: string;
-  anonymizedScope: 'LOCAL_LEDGER_ONLY';
+  anonymizedScope: 'PRIVATE_BLOCKCHAIN_MAP';
 }
 
 /** Deterministic local integrity hash (FNV-1a 64-bit style hex string for synchronous zero-latency verification) */
@@ -52,7 +73,7 @@ export function computeDeterministicHash(input: string): string {
   const partB = (h2 >>> 0).toString(16).padStart(8, '0');
   const partC = ((h1 ^ h2) >>> 0).toString(16).padStart(8, '0');
   const partD = ((h1 + h2) >>> 0).toString(16).padStart(8, '0');
-  return `sha256:${partA}${partB}${partC}${partD}`;
+  return `0x${partA}${partB}${partC}${partD}`;
 }
 
 function buildVerifiedRecord(
@@ -68,8 +89,8 @@ function buildVerifiedRecord(
     waypoints: base.waypoints,
   });
   const contentHash = computeDeterministicHash(canonicalPayload);
-  const manifestSignature = computeDeterministicHash(`ALUMNI-MANIFEST-KEY-V1::${contentHash}`).replace(
-    'sha256:',
+  const manifestSignature = computeDeterministicHash(`ALUMNI-PRIVATE-CHAIN-V1::${contentHash}`).replace(
+    '0x',
     'sig_ed25519:'
   );
   return {
@@ -81,63 +102,136 @@ function buildVerifiedRecord(
   };
 }
 
+const BAY_BRIDGE_BLOCK_SEEDS: Array<{
+  corridorMeters: number;
+  mileLabel: string;
+  locationLabel: string;
+  priorCarAction: string;
+  priorCarSpeedMph: number;
+  fleetConfirmations: number;
+}> = [
+  { corridorMeters: 0, mileLabel: 'MI 0.0', locationLabel: 'Oakland Marathon Start', priorCarAction: 'DEPART · HOLD LANE', priorCarSpeedMph: 28, fleetConfirmations: 312 },
+  { corridorMeters: 160, mileLabel: 'MI 0.8', locationLabel: '14th St → I-980 Connector', priorCarAction: 'MERGE LEFT · CLEAR', priorCarSpeedMph: 38, fleetConfirmations: 298 },
+  { corridorMeters: 340, mileLabel: 'MI 1.7', locationLabel: 'MacArthur Maze · I-80 W', priorCarAction: 'HOLD LANE · 46 MPH', priorCarSpeedMph: 46, fleetConfirmations: 410 },
+  { corridorMeters: 520, mileLabel: 'MI 2.6', locationLabel: 'Bay Bridge Toll Plaza', priorCarAction: 'FASTRAK LANE 2', priorCarSpeedMph: 44, fleetConfirmations: 526 },
+  { corridorMeters: 700, mileLabel: 'MI 3.5', locationLabel: 'East Span · Tower Approach', priorCarAction: 'MERGE LEFT · WORK ZONE', priorCarSpeedMph: 36, fleetConfirmations: 489 },
+  { corridorMeters: 900, mileLabel: 'MI 4.5', locationLabel: 'Self-Anchored Suspension Span', priorCarAction: 'HOLD LANE · WIND COMP', priorCarSpeedMph: 48, fleetConfirmations: 514 },
+  { corridorMeters: 1120, mileLabel: 'MI 5.6', locationLabel: 'Yerba Buena Island Tunnel', priorCarAction: 'GPS-FREE LOCK · 45 MPH', priorCarSpeedMph: 45, fleetConfirmations: 602 },
+  { corridorMeters: 1360, mileLabel: 'MI 6.8', locationLabel: 'West Span · Tower 1', priorCarAction: 'CONTINUE IN LANE', priorCarSpeedMph: 48, fleetConfirmations: 580 },
+  { corridorMeters: 1600, mileLabel: 'MI 8.0', locationLabel: 'West Span · Mid-Bay', priorCarAction: 'HOLD LANE · 47 MPH', priorCarSpeedMph: 47, fleetConfirmations: 547 },
+  { corridorMeters: 1840, mileLabel: 'MI 9.2', locationLabel: 'Fremont St / Embarcadero Exit', priorCarAction: 'REDUCE SPEED · EXIT', priorCarSpeedMph: 32, fleetConfirmations: 422 },
+  { corridorMeters: 2040, mileLabel: 'MI 10.2', locationLabel: 'The Embarcadero Northbound', priorCarAction: 'YIELD · WATERFRONT', priorCarSpeedMph: 26, fleetConfirmations: 389 },
+  { corridorMeters: 2200, mileLabel: 'MI 11.0', locationLabel: "Fisherman's Wharf Arrival", priorCarAction: 'REQUEST STOP · ARRIVED', priorCarSpeedMph: 0, fleetConfirmations: 356 },
+];
+
 export class RoadMemoryClient {
   private records: Record<ScenarioId, RoadMemoryRecord>;
   private ledger: RoadObservationEntry[] = [];
+  private blockchainMarkers: BlockchainMapMarker[] = [];
 
   constructor() {
     this.records = {
       'san-francisco': buildVerifiedRecord({
-        recordId: 'RM-SF-US101-GGB',
+        recordId: 'CHAIN-OAK-SF-BAYBRIDGE',
         scenarioId: 'san-francisco',
-        corridorName: 'US-101 North · Golden Gate Bridge Span',
-        version: '4.2.1-sim',
-        updatedIso: '2026-11-20T08:00:00Z',
-        totalLengthMeters: 1600,
-        speedLimitMph: 45,
+        corridorName: "Oakland Marathon → Bay Bridge (I-80 W) → Fisherman's Wharf",
+        version: '5.0.0-chain',
+        updatedIso: '2026-11-25T07:00:00Z',
+        totalLengthMeters: 2200,
+        speedLimitMph: 50,
         lanes: [
-          { laneIndex: 0, widthMeters: 3.6, direction: 'FORWARD', markingLeft: 'SOLID_YELLOW', markingRight: 'DASHED_WHITE', speedLimitMph: 45 },
-          { laneIndex: 1, widthMeters: 3.6, direction: 'FORWARD', markingLeft: 'DASHED_WHITE', markingRight: 'SOLID_WHITE', speedLimitMph: 45 },
+          { laneIndex: 0, widthMeters: 3.6, direction: 'FORWARD', markingLeft: 'SOLID_YELLOW', markingRight: 'DASHED_WHITE', speedLimitMph: 50 },
+          { laneIndex: 1, widthMeters: 3.6, direction: 'FORWARD', markingLeft: 'DASHED_WHITE', markingRight: 'SOLID_WHITE', speedLimitMph: 50 },
         ],
         waypoints: [
-          { id: 'SF-WP-01', label: 'South Toll Plaza Approach', zMeters: 0, expectedManeuver: 'CONTINUE_IN_LANE' },
-          { id: 'SF-WP-02', label: 'South Tower Portal', zMeters: 420, expectedManeuver: 'CONTINUE_IN_LANE' },
-          { id: 'SF-WP-03', label: 'Mid-Span Maintenance Zone', zMeters: 820, expectedManeuver: 'CHANGE_LANE_LEFT' },
-          { id: 'SF-WP-04', label: 'North Tower Portal', zMeters: 1220, expectedManeuver: 'CONTINUE_IN_LANE' },
-          { id: 'SF-WP-05', label: 'Vista Point Arrival', zMeters: 1600, expectedManeuver: 'REQUEST_STOP' },
-        ],
-      }),
-      'new-york': buildVerifiedRecord({
-        recordId: 'RM-NYC-6AVE-MIDTOWN',
-        scenarioId: 'new-york',
-        corridorName: 'Avenue of the Americas · Midtown Manhattan',
-        version: '3.8.4-sim',
-        updatedIso: '2026-11-21T14:30:00Z',
-        totalLengthMeters: 1200,
-        speedLimitMph: 25,
-        lanes: [
-          { laneIndex: 0, widthMeters: 3.4, direction: 'FORWARD', markingLeft: 'SOLID_YELLOW', markingRight: 'DASHED_WHITE', speedLimitMph: 25 },
-          { laneIndex: 1, widthMeters: 3.4, direction: 'FORWARD', markingLeft: 'DASHED_WHITE', markingRight: 'CURB', speedLimitMph: 25 },
-        ],
-        waypoints: [
-          { id: 'NYC-WP-01', label: 'W 42nd St · Bryant Park', zMeters: 0, expectedManeuver: 'CONTINUE_IN_LANE' },
-          { id: 'NYC-WP-02', label: 'W 45th St Signalized Intersection', zMeters: 300, expectedManeuver: 'YIELD' },
-          { id: 'NYC-WP-03', label: 'W 48th St · Emergency Corridor', zMeters: 600, expectedManeuver: 'REQUEST_STOP' },
-          { id: 'NYC-WP-04', label: 'W 52nd St Midtown Crossing', zMeters: 900, expectedManeuver: 'TURN_WHEN_PERMITTED' },
-          { id: 'NYC-WP-05', label: 'Central Park South Arrival', zMeters: 1200, expectedManeuver: 'REQUEST_STOP' },
+          { id: 'BB-WP-01', label: 'Oakland Marathon Start', zMeters: 0, expectedManeuver: 'CONTINUE_IN_LANE' },
+          { id: 'BB-WP-02', label: 'Bay Bridge Toll Plaza', zMeters: 520, expectedManeuver: 'CONTINUE_IN_LANE' },
+          { id: 'BB-WP-03', label: 'East Span Work Zone', zMeters: 700, expectedManeuver: 'CHANGE_LANE_LEFT' },
+          { id: 'BB-WP-04', label: 'Yerba Buena Tunnel (GPS-Free)', zMeters: 1120, expectedManeuver: 'CONTINUE_IN_LANE' },
+          { id: 'BB-WP-05', label: 'West Span · San Francisco Skyline', zMeters: 1600, expectedManeuver: 'CONTINUE_IN_LANE' },
+          { id: 'BB-WP-06', label: "Fisherman's Wharf Arrival", zMeters: 2200, expectedManeuver: 'REQUEST_STOP' },
         ],
       }),
     };
 
-    this.appendObservation('san-francisco', 'MANIFEST_VERIFIED', 'Verified signed Golden Gate Bridge road-memory manifest v4.2.1-sim.');
-    this.appendObservation('new-york', 'MANIFEST_VERIFIED', 'Verified signed Midtown Manhattan road-memory manifest v3.8.4-sim.');
+    // Build chained deterministic private blockchain map markers along Oakland -> Bay Bridge -> SF Wharf
+    let prevHash = '0x00000000000000000000000000000000';
+    this.blockchainMarkers = BAY_BRIDGE_BLOCK_SEEDS.map((seed, index) => {
+      const blockHeight = 14201 + index;
+      const blockHash = computeDeterministicHash(
+        `${blockHeight}|${seed.corridorMeters}|${seed.locationLabel}|${seed.priorCarAction}|${prevHash}`
+      );
+      const marker: BlockchainMapMarker = {
+        index,
+        blockHeight,
+        mileLabel: seed.mileLabel,
+        corridorMeters: seed.corridorMeters,
+        locationLabel: seed.locationLabel,
+        priorCarAction: seed.priorCarAction,
+        priorCarSpeedMph: seed.priorCarSpeedMph,
+        fleetConfirmations: seed.fleetConfirmations,
+        blockHash,
+        parentHash: prevHash,
+        verifiedByEgo: index === 0,
+        verifiedAtIso: index === 0 ? new Date().toISOString() : undefined,
+      };
+      prevHash = blockHash;
+      return marker;
+    });
+
+    this.appendObservation(
+      'san-francisco',
+      'MANIFEST_VERIFIED',
+      'Loaded Private Blockchain Map for Oakland Marathon → Bay Bridge → Fisherman’s Wharf (12 spatial blocks).'
+    );
   }
 
-  public getRecord(scenarioId: ScenarioId): RoadMemoryRecord {
-    return this.records[scenarioId];
+  public getRecord(_scenarioId: ScenarioId = 'san-francisco'): RoadMemoryRecord {
+    return this.records['san-francisco'];
   }
 
-  public verifyRecord(scenarioId: ScenarioId): { valid: boolean; record: RoadMemoryRecord } {
+  public getBlockchainMarkers(): BlockchainMapMarker[] {
+    return this.blockchainMarkers.map((m) => ({ ...m }));
+  }
+
+  public resetEgoMarkerVerifications(): BlockchainMapMarker[] {
+    const nowIso = new Date().toISOString();
+    this.blockchainMarkers = this.blockchainMarkers.map((m, idx) => ({
+      ...m,
+      verifiedByEgo: idx === 0,
+      verifiedAtIso: idx === 0 ? nowIso : undefined,
+    }));
+    return this.getBlockchainMarkers();
+  }
+
+  /**
+   * Called as the ego vehicle crosses spatial mile markers along the corridor.
+   * Commits each newly crossed block to the private ALUMNI blockchain map so future cars
+   * and offline Muse sessions can verify exact location & prior vehicle actions without GPS.
+   */
+  public syncEgoPositionWithChain(
+    distanceMeters: number,
+    observedManeuver: string,
+    speedMph: number
+  ): { newlyVerified: BlockchainMapMarker | null; markers: BlockchainMapMarker[] } {
+    let newlyVerified: BlockchainMapMarker | null = null;
+    for (const marker of this.blockchainMarkers) {
+      if (!marker.verifiedByEgo && distanceMeters >= marker.corridorMeters) {
+        marker.verifiedByEgo = true;
+        marker.verifiedAtIso = new Date().toISOString();
+        marker.fleetConfirmations += 1;
+        newlyVerified = { ...marker };
+        this.appendObservation(
+          'san-francisco',
+          'BLOCKCHAIN_MARKER_VERIFIED',
+          `Block #${marker.blockHeight} (${marker.mileLabel} · ${marker.locationLabel}) verified on private chain · Action: ${observedManeuver.replaceAll('_', ' ')} @ ${Math.round(speedMph)} MPH.`
+        );
+      }
+    }
+    return { newlyVerified, markers: this.getBlockchainMarkers() };
+  }
+
+  public verifyRecord(scenarioId: ScenarioId = 'san-francisco'): { valid: boolean; record: RoadMemoryRecord } {
     const rec = this.records[scenarioId];
     const canonicalPayload = JSON.stringify({
       recordId: rec.recordId,
@@ -149,8 +243,8 @@ export class RoadMemoryClient {
       waypoints: rec.waypoints,
     });
     const recomputedHash = computeDeterministicHash(canonicalPayload);
-    const expectedSig = computeDeterministicHash(`ALUMNI-MANIFEST-KEY-V1::${recomputedHash}`).replace(
-      'sha256:',
+    const expectedSig = computeDeterministicHash(`ALUMNI-PRIVATE-CHAIN-V1::${recomputedHash}`).replace(
+      '0x',
       'sig_ed25519:'
     );
     const valid = recomputedHash === rec.contentHash && expectedSig === rec.manifestSignature;
@@ -160,7 +254,7 @@ export class RoadMemoryClient {
       scenarioId,
       'MANIFEST_VERIFIED',
       valid
-        ? `Local manifest hash verified (${rec.contentHash.slice(0, 18)}…).`
+        ? `Private blockchain map root hash verified (${rec.contentHash.slice(0, 14)}…).`
         : `Manifest integrity mismatch detected for ${rec.recordId}.`
     );
     return { valid, record: { ...rec } };
@@ -172,7 +266,7 @@ export class RoadMemoryClient {
     summary: string
   ): RoadObservationEntry {
     const prevHash =
-      this.ledger.length > 0 ? this.ledger[this.ledger.length - 1].entryHash : 'sha256:0000000000000000';
+      this.ledger.length > 0 ? this.ledger[this.ledger.length - 1].entryHash : '0x0000000000000000';
     const seq = this.ledger.length + 1;
     const timestampIso = new Date().toISOString();
     const recordId = this.records[scenarioId].recordId;
@@ -188,7 +282,7 @@ export class RoadMemoryClient {
       summary,
       previousHash: prevHash,
       entryHash,
-      anonymizedScope: 'LOCAL_LEDGER_ONLY',
+      anonymizedScope: 'PRIVATE_BLOCKCHAIN_MAP',
     };
     this.ledger = [...this.ledger.slice(-49), entry];
     return entry;

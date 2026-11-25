@@ -9,19 +9,16 @@ import type {
 import { getCameraById } from '../cameras';
 import type { ScenarioId } from '../road-memory';
 import { SAN_FRANCISCO_SCENARIO, type ScenarioDefinition } from '../../scenarios/san-francisco';
-import { NEW_YORK_SCENARIO } from '../../scenarios/new-york';
 import { createProceduralTexturePack, type ProceduralTexturePack } from './proceduralTextures';
 import { buildHondaPreludeModel, type HondaPreludeRig } from './hondaPrelude';
 import {
   buildBridgeConflictHazard,
-  buildNewYorkWorld,
-  buildPedestrianModel,
   buildSanFranciscoWorld,
   buildTrafficVehicle,
-  type TrafficSignalRig,
 } from './trafficAndProps';
 
 export type ViewportCameraMode =
+  | { kind: 'HERO_THREE_QUARTER' }
   | { kind: 'DRIVE_CHASE' }
   | { kind: 'SURROUNDINGS' }
   | { kind: 'VEHICLE_CAMERA'; cameraId: CameraId }
@@ -44,30 +41,14 @@ interface TrafficActor {
   lightbarBlue?: THREE.MeshStandardMaterial;
 }
 
-interface PedestrianActor {
-  id: string;
-  label: string;
-  group: THREE.Group;
-  leftLeg: THREE.Mesh;
-  rightLeg: THREE.Mesh;
-  x: number;
-  z: number;
-  dirX: number;
-  speedMps: number;
-  crossing: boolean;
-  phase: number;
-}
-
 interface ConflictEntity {
   active: boolean;
   resolved: boolean;
   label: string;
-  type: 'HAZARD' | 'EMERGENCY';
+  type: 'HAZARD';
   x: number;
   z: number;
   mesh: THREE.Group;
-  lightbarRed?: THREE.MeshStandardMaterial;
-  lightbarBlue?: THREE.MeshStandardMaterial;
 }
 
 export interface EgoVisualInput {
@@ -117,15 +98,13 @@ export class SimulatorEngine {
   private prelude: HondaPreludeRig;
   private sunLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
+  private trajectoryGroup: THREE.Group;
   private routeRibbon: THREE.Mesh;
 
   private scenarioDef: ScenarioDefinition = SAN_FRANCISCO_SCENARIO;
   private worldGroup: THREE.Group | null = null;
   private trafficActors: TrafficActor[] = [];
-  private pedestrians: PedestrianActor[] = [];
-  private signals: TrafficSignalRig[] = [];
   private conflictEntity: ConflictEntity | null = null;
-  private emergencyPedestrian: PedestrianActor | null = null;
 
   private containerEl: HTMLElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -141,7 +120,7 @@ export class SimulatorEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.04;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -152,20 +131,20 @@ export class SimulatorEngine {
 
     this.scene = new THREE.Scene();
 
-    // Mandatory studio environment map for metallic car reflections
+    // Bright soft studio environment map for minimalist clay & pearl metallic reflections
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
 
-    this.camera = new THREE.PerspectiveCamera(58, 16 / 9, 0.25, 1400);
+    this.camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.25, 1400);
 
-    // Warm directional key light + cool HemisphereLight fill
-    this.hemiLight = new THREE.HemisphereLight(0x88d4f5, 0x15222c, 0.85);
+    // Clean neutral studio lighting tailored for bright white/gray clay semantic visualization
+    this.hemiLight = new THREE.HemisphereLight(0xffffff, 0xd8dee6, 1.48);
     this.hemiLight.position.set(0, 60, 0);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xffebd6, 1.55);
-    this.sunLight.position.set(35, 65, 40);
+    this.sunLight = new THREE.DirectionalLight(0xffffff, 1.12);
+    this.sunLight.position.set(28, 62, 34);
     this.sunLight.castShadow = !this.isSoftwareGl;
     this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 5;
@@ -183,24 +162,47 @@ export class SimulatorEngine {
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.textures = createProceduralTexturePack(maxAniso);
 
-    // Build Hero Honda Prelude
+    // Build Hero Honda Prelude (pearl silver-white semantic render)
     this.prelude = buildHondaPreludeModel(this.textures.contactShadow);
     this.scene.add(this.prelude.root);
 
-    // Glowing cyan 3D navigation route ribbon (visible ahead of vehicle on asphalt)
-    const ribbonGeo = new THREE.PlaneGeometry(0.42, 65);
+    // Navigation-blue predicted driving trajectory + crisp blue active lane rails
+    this.trajectoryGroup = new THREE.Group();
+
+    const ribbonGeo = new THREE.PlaneGeometry(1.72, 56);
     ribbonGeo.rotateX(-Math.PI / 2);
     const ribbonMat = new THREE.MeshBasicMaterial({
-      color: 0x00f0ff,
+      map: this.textures.trajectoryChevron,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.72,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
     });
     this.routeRibbon = new THREE.Mesh(ribbonGeo, ribbonMat);
-    this.routeRibbon.position.set(1.85, 0.045, -36);
-    this.scene.add(this.routeRibbon);
+    this.routeRibbon.position.set(0, 0.045, -30.5);
+    this.trajectoryGroup.add(this.routeRibbon);
+
+    const railGeo = new THREE.PlaneGeometry(0.12, 66);
+    railGeo.rotateX(-Math.PI / 2);
+    const railMat = new THREE.MeshBasicMaterial({
+      color: 0x2563eb,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+    });
+    const leftRail = new THREE.Mesh(railGeo, railMat);
+    leftRail.position.set(-1.68, 0.048, -28);
+    this.trajectoryGroup.add(leftRail);
+
+    const rightRail = new THREE.Mesh(railGeo, railMat);
+    rightRail.position.set(1.68, 0.048, -28);
+    this.trajectoryGroup.add(rightRail);
+
+    this.trajectoryGroup.position.set(1.85, 0, 0);
+    this.scene.add(this.trajectoryGroup);
 
     // WebGL context loss safety
     this.canvas.addEventListener('webglcontextlost', (e) => {
@@ -234,7 +236,7 @@ export class SimulatorEngine {
     const syncSize = () => {
       if (!this.containerEl) return;
       const rect = this.containerEl.getBoundingClientRect();
-      const w = Math.max(320, Math.floor(rect.width));
+      const w = Math.max(240, Math.floor(rect.width));
       const h = Math.max(180, Math.floor(rect.height));
       this.renderer.setSize(w, h, false);
       this.camera.aspect = w / h;
@@ -252,33 +254,27 @@ export class SimulatorEngine {
     this.cameraInitialized = false;
   }
 
-  public loadScenario(scenarioId: ScenarioId): ScenarioDefinition {
+  public loadScenario(_scenarioId: ScenarioId = 'san-francisco'): ScenarioDefinition {
     this.clearWorldObjects();
 
-    this.scenarioDef = scenarioId === 'san-francisco' ? SAN_FRANCISCO_SCENARIO : NEW_YORK_SCENARIO;
+    this.scenarioDef = SAN_FRANCISCO_SCENARIO;
     this.scene.background = new THREE.Color(this.scenarioDef.skyColorHex);
     this.scene.fog = new THREE.FogExp2(this.scenarioDef.fogColorHex, this.scenarioDef.fogDensity);
 
-    if (scenarioId === 'san-francisco') {
-      this.worldGroup = buildSanFranciscoWorld(this.textures);
-      this.signals = [];
-    } else {
-      const nyc = buildNewYorkWorld(this.textures, this.scenarioDef.intersections);
-      this.worldGroup = nyc.world;
-      this.signals = nyc.signals;
-    }
+    this.worldGroup = buildSanFranciscoWorld(this.textures);
     this.scene.add(this.worldGroup);
 
-    // Spawn traffic actors
+    // Spawn simplified clay traffic actors (opposing lanes rendered as subtle translucent silhouettes)
     for (const seed of this.scenarioDef.initialTraffic) {
       const { group, lightbarRed, lightbarBlue } = buildTrafficVehicle({
         type: seed.type,
         colorHex: seed.colorHex,
         contactShadowTex: this.textures.contactShadow,
+        ghosted: Boolean(seed.opposing),
       });
       const x = seed.opposing
-        ? this.scenarioDef.opposingLaneCenters[seed.laneIndex] ?? -6.2
-        : this.scenarioDef.laneCenters[seed.laneIndex] ?? 1.8;
+        ? this.scenarioDef.opposingLaneCenters[seed.laneIndex] ?? -5.6
+        : this.scenarioDef.laneCenters[seed.laneIndex] ?? 1.85;
       const z = -seed.zOffsetFromStart;
       group.position.set(x, 0, z);
       if (seed.opposing) {
@@ -301,119 +297,38 @@ export class SimulatorEngine {
       });
     }
 
-    // Spawn pedestrians for New York City sidewalks & crosswalks
-    if (scenarioId === 'new-york') {
-      const coatColors = [0x0ea5e9, 0xe11d48, 0xf59e0b, 0x10b981, 0x6366f1, 0x94a3b8];
-      for (let i = 0; i < 12; i++) {
-        const ped = buildPedestrianModel(coatColors[i % coatColors.length]);
-        const onRight = i % 2 === 0;
-        const x = onRight ? 5.6 + (i % 3) * 0.9 : -12.6 - (i % 3) * 0.8;
-        const z = -60 - i * 85;
-        ped.group.position.set(x, 0.22, z);
-        this.scene.add(ped.group);
-        this.pedestrians.push({
-          id: `NYC-PED-${String(i + 1).padStart(2, '0')}`,
-          label: `Pedestrian #${i + 1}`,
-          group: ped.group,
-          leftLeg: ped.leftLeg,
-          rightLeg: ped.rightLeg,
-          x,
-          z,
-          dirX: 0,
-          speedMps: 1.15,
-          crossing: false,
-          phase: i * 1.1,
-        });
-      }
-    }
-
     this.cameraInitialized = false;
     return this.scenarioDef;
   }
 
   public triggerConflictEvent(egoZ: number): { label: string; zAheadMeters: number } {
-    // Remove previous conflict entity if any
     if (this.conflictEntity) {
       this.scene.remove(this.conflictEntity.mesh);
       this.conflictEntity = null;
     }
-    if (this.emergencyPedestrian) {
-      this.scene.remove(this.emergencyPedestrian.group);
-      this.emergencyPedestrian = null;
-    }
 
-    const aheadDist = this.scenarioDef.id === 'san-francisco' ? 74 : 52;
+    const aheadDist = 74;
     const conflictZ = egoZ - aheadDist;
-
-    if (this.scenarioDef.id === 'san-francisco') {
-      const hazardMesh = buildBridgeConflictHazard(this.textures);
-      const laneX = this.scenarioDef.laneCenters[1]; // Blocks Right Lane (Lane 2)
-      hazardMesh.position.set(laneX, 0, conflictZ);
-      this.scene.add(hazardMesh);
-      this.conflictEntity = {
-        active: true,
-        resolved: false,
-        label: 'Bridge Maintenance Blockage',
-        type: 'HAZARD',
-        x: laneX,
-        z: conflictZ,
-        mesh: hazardMesh,
-      };
-      return { label: this.scenarioDef.conflictName, zAheadMeters: aheadDist };
-    } else {
-      // NYC Emergency Ambulance + Crossing Pedestrian
-      const amb = buildTrafficVehicle({
-        type: 'EMERGENCY',
-        colorHex: 0xf8fafc,
-        contactShadowTex: this.textures.contactShadow,
-      });
-      const ambX = -2.2;
-      amb.group.position.set(ambX, 0, conflictZ);
-      amb.group.rotation.y = Math.PI / 2; // Crossing avenue horizontally
-      this.scene.add(amb.group);
-
-      this.conflictEntity = {
-        active: true,
-        resolved: false,
-        label: 'FDNY Emergency Ambulance',
-        type: 'EMERGENCY',
-        x: ambX,
-        z: conflictZ,
-        mesh: amb.group,
-        lightbarRed: amb.lightbarRed,
-        lightbarBlue: amb.lightbarBlue,
-      };
-
-      const ped = buildPedestrianModel(0xf97316);
-      ped.group.position.set(3.8, 0.04, conflictZ + 12);
-      ped.group.rotation.y = -Math.PI / 2;
-      this.scene.add(ped.group);
-      this.emergencyPedestrian = {
-        id: 'NYC-PED-EMERG',
-        label: 'Crosswalk Pedestrian',
-        group: ped.group,
-        leftLeg: ped.leftLeg,
-        rightLeg: ped.rightLeg,
-        x: 3.8,
-        z: conflictZ + 12,
-        dirX: -1,
-        speedMps: 1.35,
-        crossing: true,
-        phase: 0,
-      };
-
-      return { label: this.scenarioDef.conflictName, zAheadMeters: aheadDist };
-    }
+    const hazardMesh = buildBridgeConflictHazard(this.textures);
+    const laneX = this.scenarioDef.laneCenters[1]; // Blocks Right Lane (Lane 2)
+    hazardMesh.position.set(laneX, 0, conflictZ);
+    this.scene.add(hazardMesh);
+    this.conflictEntity = {
+      active: true,
+      resolved: false,
+      label: 'Bay Bridge Lane Closure',
+      type: 'HAZARD',
+      x: laneX,
+      z: conflictZ,
+      mesh: hazardMesh,
+    };
+    return { label: this.scenarioDef.conflictName, zAheadMeters: aheadDist };
   }
 
   public clearConflictEvent(): void {
     if (this.conflictEntity) {
       this.scene.remove(this.conflictEntity.mesh);
       this.conflictEntity = null;
-    }
-    if (this.emergencyPedestrian) {
-      this.scene.remove(this.emergencyPedestrian.group);
-      this.emergencyPedestrian = null;
     }
   }
 
@@ -431,6 +346,10 @@ export class SimulatorEngine {
     const clampedDt = Math.min(dt, 0.1);
     if (isRunning) {
       this.elapsedSec += clampedDt;
+      // Scroll predicted trajectory chevrons forward smoothly in sync with vehicle speed
+      const speedMps = ego.speedMph * 0.44704;
+      this.textures.trajectoryChevron.offset.y =
+        (this.textures.trajectoryChevron.offset.y - speedMps * clampedDt * 0.22) % 1;
     }
 
     const egoZ = -ego.distanceTraveledMeters;
@@ -449,50 +368,26 @@ export class SimulatorEngine {
     });
 
     // Move sun shadow frustum with hero car
-    this.sunLight.position.set(egoX + 28, 52, egoZ + 28);
+    this.sunLight.position.set(egoX + 24, 56, egoZ + 26);
     this.sunLight.target.position.set(egoX, 0, egoZ - 16);
     this.sunLight.target.updateMatrixWorld();
 
-    // Update 3D cyan route guidance ribbon
+    // Update predicted blue trajectory ribbon + lane-boundary rails
     const targetLaneX = this.scenarioDef.laneCenters[ego.laneIndex] ?? egoX;
-    this.routeRibbon.position.set(
-      THREE.MathUtils.lerp(this.routeRibbon.position.x, targetLaneX, 0.12),
-      0.045,
-      egoZ - 35
+    this.trajectoryGroup.position.set(
+      THREE.MathUtils.lerp(this.trajectoryGroup.position.x, targetLaneX, 0.14),
+      0,
+      egoZ
     );
-    this.routeRibbon.visible =
+    this.trajectoryGroup.visible =
       this.viewMode.kind === 'ROUTE_OVERVIEW' ||
       this.viewMode.kind === 'SURROUNDINGS' ||
       this.viewMode.kind === 'DRIVE_CHASE';
 
-    // 2. Update NYC Traffic Signals (realistic 18s cycle: 9s green, 2.5s yellow, 6.5s red)
-    for (const sig of this.signals) {
-      const t = (this.elapsedSec + sig.cycleOffsetSec) % 18;
-      if (t < 9) {
-        sig.state = 'GREEN';
-      } else if (t < 11.5) {
-        sig.state = 'YELLOW';
-      } else {
-        sig.state = 'RED';
-      }
-      sig.greenMat.emissiveIntensity = sig.state === 'GREEN' ? 2.8 : 0.08;
-      sig.yellowMat.emissiveIntensity = sig.state === 'YELLOW' ? 2.8 : 0.08;
-      sig.redMat.emissiveIntensity = sig.state === 'RED' ? 2.8 : 0.08;
-    }
-
-    // 3. Update Traffic Actors
+    // 2. Update Traffic Actors
     for (const actor of this.trafficActors) {
       if (isRunning) {
         let effectiveMph = actor.baseSpeedMph;
-        // Stop forward traffic at red lights in NYC
-        if (!actor.opposing && this.signals.length > 0) {
-          for (const sig of this.signals) {
-            const distToSig = actor.z - -sig.zMeters; // positive if actor before intersection
-            if (sig.state === 'RED' && distToSig > 8 && distToSig < 26) {
-              effectiveMph = 0;
-            }
-          }
-        }
         // Slow down if conflict ahead in same lane
         if (
           !actor.opposing &&
@@ -510,7 +405,7 @@ export class SimulatorEngine {
         const mps = actor.speedMph * 0.44704;
         actor.z += actor.opposing ? mps * clampedDt : -mps * clampedDt;
 
-        // Loop traffic smoothly around ego vehicle so road stays lively
+        // Loop traffic smoothly around ego vehicle so corridor remains lively
         if (!actor.opposing && actor.z > egoZ + 80) {
           actor.z = egoZ - 260 - Math.random() * 140;
         } else if (actor.opposing && actor.z > egoZ + 95) {
@@ -520,62 +415,20 @@ export class SimulatorEngine {
       }
     }
 
-    // 4. Update Pedestrians & Conflict Entity animations
-    for (const ped of this.pedestrians) {
-      if (isRunning) {
-        ped.z += (ped.phase % 2 > 1 ? 1 : -1) * ped.speedMps * clampedDt;
-        ped.phase += clampedDt * 5.2;
-        ped.leftLeg.rotation.x = Math.sin(ped.phase) * 0.42;
-        ped.rightLeg.rotation.x = -Math.sin(ped.phase) * 0.42;
-        ped.group.position.set(ped.x, 0.22, ped.z);
-      }
+    // 3. Mark bridge hazard resolved once Prelude clears work zone
+    if (this.conflictEntity && egoZ < this.conflictEntity.z - 18) {
+      this.conflictEntity.resolved = true;
     }
 
-    if (this.conflictEntity) {
-      if (this.conflictEntity.lightbarRed && this.conflictEntity.lightbarBlue) {
-        const flash = Math.floor(this.elapsedSec * 7) % 2 === 0;
-        this.conflictEntity.lightbarRed.emissiveIntensity = flash ? 3.5 : 0.2;
-        this.conflictEntity.lightbarBlue.emissiveIntensity = flash ? 0.2 : 3.5;
-      }
-      // In NYC, ambulance slowly clears intersection once ego has yielded/stopped nearby
-      if (isRunning && this.conflictEntity.type === 'EMERGENCY') {
-        const distToEgo = egoZ - this.conflictEntity.z;
-        if (distToEgo < 46 && distToEgo > -10) {
-          this.conflictEntity.x += 2.6 * clampedDt;
-          this.conflictEntity.mesh.position.x = this.conflictEntity.x;
-          if (this.conflictEntity.x > 11) {
-            this.conflictEntity.active = false;
-            this.conflictEntity.resolved = true;
-            this.conflictEntity.mesh.visible = false;
-          }
-        }
-      }
-      // In SF, mark resolved once Honda Prelude passes construction zone cleanly
-      if (this.conflictEntity.type === 'HAZARD' && egoZ < this.conflictEntity.z - 18) {
-        this.conflictEntity.resolved = true;
-      }
-    }
-
-    if (this.emergencyPedestrian && isRunning) {
-      const distToEgo = egoZ - this.emergencyPedestrian.z;
-      if (distToEgo < 48 && this.emergencyPedestrian.x > -10.5) {
-        this.emergencyPedestrian.x += this.emergencyPedestrian.dirX * this.emergencyPedestrian.speedMps * clampedDt;
-        this.emergencyPedestrian.phase += clampedDt * 6.5;
-        this.emergencyPedestrian.leftLeg.rotation.x = Math.sin(this.emergencyPedestrian.phase) * 0.5;
-        this.emergencyPedestrian.rightLeg.rotation.x = -Math.sin(this.emergencyPedestrian.phase) * 0.5;
-        this.emergencyPedestrian.group.position.x = this.emergencyPedestrian.x;
-      }
-    }
-
-    // 5. Update Active Camera (smooth exponential damping for chase/overview, crisp chassis-locked mount for 8 virtual cameras)
+    // 4. Update Active Camera
     this.updateActiveCamera(ego, cameras, clampedDt);
 
-    // 6. Render frame if attached to DOM
+    // 5. Render frame if attached to DOM
     if (this.containerEl) {
       this.renderer.render(this.scene, this.camera);
     }
 
-    // 7. Compute live Perception Metadata + 3D-to-2D Bounding Projections + Parking Proximity
+    // 6. Compute live Perception Metadata + 3D-to-2D Bounding Projections + Parking Proximity
     return this.computePerceptionFrame(ego, cameras);
   }
 
@@ -584,23 +437,34 @@ export class SimulatorEngine {
     const egoZ = -ego.distanceTraveledMeters;
     const dampAlpha = this.cameraInitialized ? 1 - Math.exp(-7.5 * dt) : 1;
 
-    if (this.viewMode.kind === 'DRIVE_CHASE') {
-      const speedFovBoost = Math.min(8, ego.speedMph * 0.14);
-      const targetFov = 54 + speedFovBoost;
+    if (this.viewMode.kind === 'HERO_THREE_QUARTER') {
+      const targetFov = 38;
       if (Math.abs(this.camera.fov - targetFov) > 0.05) {
         this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, dampAlpha);
         this.camera.updateProjectionMatrix();
       }
-      _camPos.set(egoX * 0.92, 3.05, egoZ + 7.8);
-      _camTarget.set(egoX, 1.15, egoZ - 16);
+      _camPos.set(egoX - 4.35, 1.78, egoZ - 5.15);
+      _camTarget.set(egoX + 0.1, 0.78, egoZ + 0.2);
+      this.camera.position.lerp(_camPos, dampAlpha);
+      this.camera.lookAt(_camTarget);
+    } else if (this.viewMode.kind === 'DRIVE_CHASE') {
+      // Elevated semantic FSD perspective showing Prelude, blue lane rails, predicted trajectory & clay traffic
+      const speedFovBoost = Math.min(4.5, ego.speedMph * 0.08);
+      const targetFov = 48 + speedFovBoost;
+      if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, dampAlpha);
+        this.camera.updateProjectionMatrix();
+      }
+      _camPos.set(egoX * 0.94, 4.45, egoZ + 8.6);
+      _camTarget.set(egoX, 0.9, egoZ - 22);
       this.camera.position.lerp(_camPos, dampAlpha);
       this.camera.lookAt(_camTarget);
     } else if (this.viewMode.kind === 'SURROUNDINGS') {
-      if (Math.abs(this.camera.fov - 56) > 0.1) {
-        this.camera.fov = 56;
+      if (Math.abs(this.camera.fov - 54) > 0.1) {
+        this.camera.fov = 54;
         this.camera.updateProjectionMatrix();
       }
-      _camPos.set(egoX, 7.6, egoZ + 12.2);
+      _camPos.set(egoX, 7.8, egoZ + 12.2);
       _camTarget.set(egoX, 0.8, egoZ - 18);
       this.camera.position.lerp(_camPos, dampAlpha);
       this.camera.lookAt(_camTarget);
@@ -670,21 +534,20 @@ export class SimulatorEngine {
     let frontDistM = 42;
     let rearDistM = 36;
     let leftDistM = 11.5;
-    let rightDistM = this.scenarioDef.id === 'san-francisco' ? Math.max(0.9, 4.1 - egoX) : Math.max(1.1, 4.2 - egoX);
+    let rightDistM = Math.max(0.9, 4.1 - egoX);
 
     let leftLaneClear = ego.laneIndex > 0;
     let rightLaneClear = ego.laneIndex < this.scenarioDef.laneCenters.length - 1;
 
     // 1. Traffic vehicles
     for (const actor of this.trafficActors) {
-      const dz = egoZ - actor.z; // Positive = ahead of Prelude
+      const dz = egoZ - actor.z;
       const dx = actor.x - egoX;
       const dist = Math.hypot(dx, dz);
       if (dist > 140) continue;
 
       const laneOffset = dx / laneWidth;
 
-      // Update parking proximity distances
       if (Math.abs(dx) < 1.65) {
         if (dz > 2.2) frontDistM = Math.min(frontDistM, Math.max(0.5, dz - 4.4));
         if (dz < -2.2) rearDistM = Math.min(rearDistM, Math.max(0.5, Math.abs(dz) - 4.4));
@@ -694,7 +557,6 @@ export class SimulatorEngine {
         if (dx > 1.1) rightDistM = Math.min(rightDistM, Math.max(0.4, dx - 1.9));
       }
 
-      // Adjacent lane clearance checks for lane change safety
       if (!actor.opposing && dz > -16 && dz < 34) {
         if (laneOffset < -0.55 && laneOffset > -1.45) leftLaneClear = false;
         if (laneOffset > 0.55 && laneOffset < 1.45) rightLaneClear = false;
@@ -715,13 +577,19 @@ export class SimulatorEngine {
           laneOffset,
           relativeSpeedMph: actor.opposing ? -(actor.speedMph + ego.speedMph) : actor.speedMph - ego.speedMph,
           confidence: Math.max(0.76, Math.min(0.99, 0.99 - dist * 0.0014)),
-          screenBox: this.projectBox(actor.x, actor.type === 'TRUCK' ? 1.55 : 0.9, actor.z, 2.0, actor.type === 'TRUCK' ? 2.6 : 1.5),
+          screenBox: this.projectBox(
+            actor.x,
+            actor.type === 'TRUCK' ? 1.55 : 0.9,
+            actor.z,
+            2.0,
+            actor.type === 'TRUCK' ? 2.6 : 1.5
+          ),
           threatLevel,
         });
       }
     }
 
-    // 2. Active Conflict Entity (Bridge maintenance blockage or NYC Emergency Ambulance)
+    // 2. Active Conflict Entity (Bay Bridge lane closure)
     if (this.conflictEntity && this.conflictEntity.active && !this.conflictEntity.resolved) {
       const dz = egoZ - this.conflictEntity.z;
       const dx = this.conflictEntity.x - egoX;
@@ -745,50 +613,6 @@ export class SimulatorEngine {
           threatLevel: dist < 48 ? 'CRITICAL' : 'CAUTION',
         });
       }
-    }
-
-    // 3. Emergency Crosswalk Pedestrian & Sidewalk Pedestrians
-    const allPeds = this.emergencyPedestrian
-      ? [this.emergencyPedestrian, ...this.pedestrians]
-      : this.pedestrians;
-    for (const ped of allPeds) {
-      const dz = egoZ - ped.z;
-      const dx = ped.x - egoX;
-      const dist = Math.hypot(dx, dz);
-      if (dz > -8 && dz < 68 && Math.abs(dx) < 12) {
-        const inPath = Math.abs(dx) < 3.4 && dz > 0 && dz < 42;
-        if (inPath) {
-          hazards.push(`Pedestrian in crosswalk (${Math.round(dz)}m)`);
-          frontDistM = Math.min(frontDistM, Math.max(0.8, dz - 2.4));
-        }
-        visibleObjects.push({
-          id: ped.id,
-          type: 'PEDESTRIAN',
-          label: ped.label,
-          distanceMeters: dist,
-          laneOffset: dx / laneWidth,
-          relativeSpeedMph: -ego.speedMph,
-          confidence: 0.95,
-          screenBox: this.projectBox(ped.x, 0.95, ped.z, 0.75, 1.75),
-          threatLevel: inPath ? 'CRITICAL' : 'NOMINAL',
-        });
-      }
-    }
-
-    // 4. Upcoming Traffic Signal (NYC)
-    let trafficSignalState: PerceptionFrame['trafficSignalState'] = 'NONE';
-    let distanceToSignalMeters: number | null = null;
-    for (const sig of this.signals) {
-      const dz = egoZ - -sig.zMeters;
-      if (dz > 2 && dz < 95) {
-        if (distanceToSignalMeters === null || dz < distanceToSignalMeters) {
-          distanceToSignalMeters = dz;
-          trafficSignalState = sig.state;
-        }
-      }
-    }
-    if (trafficSignalState === 'RED' && distanceToSignalMeters !== null && distanceToSignalMeters < 45) {
-      hazards.push(`Red Signal Ahead (${Math.round(distanceToSignalMeters)}m)`);
     }
 
     const metersToFeet = (m: number) => Number((m * 3.28084).toFixed(1));
@@ -820,19 +644,15 @@ export class SimulatorEngine {
       timestampMs: Date.now(),
       activeCameraId,
       visibleObjects,
-      laneConfidence: healthyCameraCount >= 7 ? 0.97 : 0.84,
+      laneConfidence: healthyCameraCount >= 7 ? 0.98 : 0.85,
       egoLaneIndex: ego.laneIndex,
       laneCount: this.scenarioDef.laneCenters.length,
       leftLaneClear,
       rightLaneClear,
       roadCondition:
-        this.conflictEntity?.active && !this.conflictEntity.resolved
-          ? 'WORK_ZONE'
-          : this.scenarioDef.id === 'san-francisco'
-            ? 'COASTAL_FOG'
-            : 'URBAN_CONGESTED',
-      trafficSignalState,
-      distanceToSignalMeters,
+        this.conflictEntity?.active && !this.conflictEntity.resolved ? 'WORK_ZONE' : 'DRY_CLEAR',
+      trafficSignalState: 'NONE',
+      distanceToSignalMeters: null,
       hazards,
       proximity: {
         frontFt,
@@ -855,10 +675,6 @@ export class SimulatorEngine {
       this.scene.remove(t.mesh);
     }
     this.trafficActors = [];
-    for (const p of this.pedestrians) {
-      this.scene.remove(p.group);
-    }
-    this.pedestrians = [];
     this.clearConflictEvent();
   }
 
