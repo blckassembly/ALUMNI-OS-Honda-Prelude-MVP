@@ -4,7 +4,9 @@ import type { VehicleTelemetryState } from '../vehicle-adapter';
 import { getCorridorZoneAt, getScenarioDefinition, type ScenarioDefinition } from '../../scenarios/san-francisco';
 import {
   createDefaultCorridorGeometry,
+  distToSegment2DSquared,
   getSignalStateAtTime,
+  projectLatLngToRouteDistance,
   sampleRouteAtDistance,
   type ActiveRouteGeometry,
   type CorridorHazardZone,
@@ -406,7 +408,7 @@ function createCityHallLandmark(): THREE.Group {
   grp.add(base);
 
   const portico = new THREE.Mesh(new THREE.BoxGeometry(6, 12, 18), stoneMat);
-  portico.position.set(-16, 6, 0);
+  portico.position.set(16, 6, 0);
   addWireframeEdges(portico, 0x475569, 15);
   grp.add(portico);
 
@@ -572,13 +574,16 @@ function buildEdgeLineFromSamples(
 
 function createStopSignGroup(stopTex: THREE.CanvasTexture | null): THREE.Group {
   const grp = new THREE.Group();
+  // Note: With group.rotation.y = PI - headingRad, local -X maps to +right (passenger side)
+  const rightLaneX = -laneCenterX(1);
+  const rightCurbX = -(ROAD_HALF_WIDTH + 0.65);
 
-  // Crisp pavement limit line
+  // Crisp pavement limit line in ego right lane
   const stopBar = new THREE.Mesh(
     new THREE.BoxGeometry(3.6, 0.025, 0.45),
     new THREE.MeshBasicMaterial({ color: 0x64748b })
   );
-  stopBar.position.set(laneCenterX(1), 0.02, 0);
+  stopBar.position.set(rightLaneX, 0.02, 0);
   grp.add(stopBar);
 
   if (stopTex) {
@@ -588,7 +593,7 @@ function createStopSignGroup(stopTex: THREE.CanvasTexture | null): THREE.Group {
     );
     stencil.rotation.x = -Math.PI / 2;
     stencil.rotation.z = Math.PI;
-    stencil.position.set(laneCenterX(1), 0.022, -2.2);
+    stencil.position.set(rightLaneX, 0.022, -2.2);
     grp.add(stencil);
   }
 
@@ -604,7 +609,7 @@ function createStopSignGroup(stopTex: THREE.CanvasTexture | null): THREE.Group {
     new THREE.CylinderGeometry(0.055, 0.055, 2.75, 10),
     new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.3, roughness: 0.5 })
   );
-  post.position.set(ROAD_HALF_WIDTH + 0.6, 1.375, 0.4);
+  post.position.set(rightCurbX, 1.375, 0.4);
   grp.add(post);
 
   const whiteRim = new THREE.Mesh(
@@ -613,7 +618,7 @@ function createStopSignGroup(stopTex: THREE.CanvasTexture | null): THREE.Group {
   );
   whiteRim.rotation.x = Math.PI / 2;
   whiteRim.rotation.y = Math.PI / 8;
-  whiteRim.position.set(ROAD_HALF_WIDTH + 0.6, 2.55, 0.34);
+  whiteRim.position.set(rightCurbX, 2.55, 0.34);
   addWireframeEdges(whiteRim, 0x334155, 20);
   grp.add(whiteRim);
 
@@ -623,14 +628,14 @@ function createStopSignGroup(stopTex: THREE.CanvasTexture | null): THREE.Group {
   );
   redOct.rotation.x = Math.PI / 2;
   redOct.rotation.y = Math.PI / 8;
-  redOct.position.set(ROAD_HALF_WIDTH + 0.6, 2.55, 0.33);
+  redOct.position.set(rightCurbX, 2.55, 0.33);
   grp.add(redOct);
 
   const glyph = new THREE.Mesh(
     new THREE.BoxGeometry(0.52, 0.14, 0.08),
     new THREE.MeshBasicMaterial({ color: 0xffffff })
   );
-  glyph.position.set(ROAD_HALF_WIDTH + 0.6, 2.55, 0.325);
+  glyph.position.set(rightCurbX, 2.55, 0.325);
   grp.add(glyph);
 
   return grp;
@@ -641,6 +646,10 @@ function createTrafficSignalGroup(ctrl: RouteControlPoint): {
   visual: SignalVisual;
 } {
   const grp = new THREE.Group();
+  // Local -X maps to +right (passenger side), local +X maps to -right (driver left side)
+  const rightLaneX = -laneCenterX(1);
+  const rightCurbX = -(ROAD_HALF_WIDTH + 0.65);
+  const leftCurbX = ROAD_HALF_WIDTH + 0.65;
 
   const stopBar = new THREE.Mesh(
     new THREE.BoxGeometry(7.6, 0.025, 0.42),
@@ -658,23 +667,37 @@ function createTrafficSignalGroup(ctrl: RouteControlPoint): {
   }
 
   const steelMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.55 });
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 5.1, 10), steelMat);
-  mast.position.set(ROAD_HALF_WIDTH + 0.65, 2.55, 0.5);
-  addWireframeEdges(mast, 0x475569, 25);
-  grp.add(mast);
+  const mastR = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 5.1, 10), steelMat);
+  mastR.position.set(rightCurbX, 2.55, 0.5);
+  addWireframeEdges(mastR, 0x475569, 25);
+  grp.add(mastR);
 
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.13, 0.13), steelMat);
-  arm.position.set(ROAD_HALF_WIDTH - 1.45, 4.95, 0.5);
-  addWireframeEdges(arm, 0x475569, 25);
-  grp.add(arm);
+  const armR = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.13, 0.13), steelMat);
+  armR.position.set(rightCurbX + 1.9, 4.95, 0.5);
+  addWireframeEdges(armR, 0x475569, 25);
+  grp.add(armR);
+
+  // Opposite-side secondary mast for authentic SF two-sided intersection signal framing
+  const mastL = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 4.8, 10), steelMat);
+  mastL.position.set(leftCurbX, 2.4, 0.5);
+  addWireframeEdges(mastL, 0x475569, 25);
+  grp.add(mastL);
 
   const housing = new THREE.Mesh(
     new THREE.BoxGeometry(0.5, 1.28, 0.36),
     new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 })
   );
-  housing.position.set(laneCenterX(1), 4.55, 0.45);
+  housing.position.set(rightLaneX, 4.55, 0.45);
   addWireframeEdges(housing, 0x1e293b, 15);
   grp.add(housing);
+
+  const housingSide = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 1.12, 0.32),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 })
+  );
+  housingSide.position.set(leftCurbX - 0.18, 4.25, 0.45);
+  addWireframeEdges(housingSide, 0x1e293b, 15);
+  grp.add(housingSide);
 
   const redMat = new THREE.MeshBasicMaterial({ color: 0x991b1b });
   const yellowMat = new THREE.MeshBasicMaterial({ color: 0x92400e });
@@ -682,12 +705,21 @@ function createTrafficSignalGroup(ctrl: RouteControlPoint): {
 
   const lensGeo = new THREE.SphereGeometry(0.14, 12, 12);
   const redLens = new THREE.Mesh(lensGeo, redMat);
-  redLens.position.set(laneCenterX(1), 4.94, 0.27);
+  redLens.position.set(rightLaneX, 4.94, 0.27);
   const yellowLens = new THREE.Mesh(lensGeo, yellowMat);
-  yellowLens.position.set(laneCenterX(1), 4.55, 0.27);
+  yellowLens.position.set(rightLaneX, 4.55, 0.27);
   const greenLens = new THREE.Mesh(lensGeo, greenMat);
-  greenLens.position.set(laneCenterX(1), 4.16, 0.27);
-  grp.add(redLens, yellowLens, greenLens);
+  greenLens.position.set(rightLaneX, 4.16, 0.27);
+
+  const lensSmallGeo = new THREE.SphereGeometry(0.11, 10, 10);
+  const redLens2 = new THREE.Mesh(lensSmallGeo, redMat);
+  redLens2.position.set(leftCurbX - 0.18, 4.58, 0.28);
+  const yellowLens2 = new THREE.Mesh(lensSmallGeo, yellowMat);
+  yellowLens2.position.set(leftCurbX - 0.18, 4.25, 0.28);
+  const greenLens2 = new THREE.Mesh(lensSmallGeo, greenMat);
+  greenLens2.position.set(leftCurbX - 0.18, 3.92, 0.28);
+
+  grp.add(redLens, yellowLens, greenLens, redLens2, yellowLens2, greenLens2);
 
   return {
     group: grp,
@@ -866,16 +898,74 @@ export class SimulatorEngine {
     }
   }
 
+  private minDistToRoute(px: number, pz: number): number {
+    const pts = this.activeRoute.localPoints;
+    let bestSq = Infinity;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const dSq = distToSegment2DSquared(px, pz, a.x, a.z, b.x, b.z);
+      if (dSq < bestSq) bestSq = dSq;
+    }
+    return Math.sqrt(bestSq);
+  }
+
+  private isBoxClearOfRoad(
+    cx: number,
+    cz: number,
+    halfW: number,
+    halfD: number,
+    rotY: number,
+    minClearance: number
+  ): boolean {
+    const cos = Math.cos(rotY);
+    const sin = Math.sin(rotY);
+    const testOffsets: Array<[number, number]> = [
+      [0, 0],
+      [-halfW, -halfD],
+      [halfW, -halfD],
+      [halfW, halfD],
+      [-halfW, halfD],
+      [-halfW, 0],
+      [halfW, 0],
+      [0, -halfD],
+      [0, halfD],
+    ];
+    for (const [lx, lz] of testOffsets) {
+      const wx = cx + lx * cos + lz * sin;
+      const wz = cz - lx * sin + lz * cos;
+      if (this.minDistToRoute(wx, wz) < minClearance) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   private rebuildRouteCorridor(): void {
     this.clearRouteWorldGroup();
 
     const totalLen = Math.max(20, this.activeRoute.totalDistanceMeters);
-    const stepMeters = Math.max(6, Math.min(14, totalLen / 380));
-    const samples: RouteSample[] = [];
-    for (let d = 0; d < totalLen; d += stepMeters) {
-      samples.push(sampleRouteAtDistance(this.activeRoute, d));
+    const baseStep = Math.max(6, Math.min(12, totalLen / 420));
+    const sampleDistances = new Set<number>([0, totalLen]);
+    for (let d = 0; d < totalLen; d += baseStep) {
+      sampleDistances.add(Number(d.toFixed(2)));
     }
-    samples.push(sampleRouteAtDistance(this.activeRoute, totalLen));
+    // Densify around polyline corners so road & sidewalk ribbons turn smoothly without faceting
+    const cum = this.activeRoute.cumulativeMeters;
+    const pts = this.activeRoute.localPoints;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const hIn = Math.atan2(pts[i].x - pts[i - 1].x, -(pts[i].z - pts[i - 1].z));
+      const hOut = Math.atan2(pts[i + 1].x - pts[i].x, -(pts[i + 1].z - pts[i].z));
+      if (Math.abs(shortestAngleDiffRad(hIn, hOut)) > 0.14) {
+        const cornerD = cum[i] ?? 0;
+        for (let off = -20; off <= 20; off += 3) {
+          const cd = Math.max(0, Math.min(totalLen, cornerD + off));
+          sampleDistances.add(Number(cd.toFixed(2)));
+        }
+      }
+    }
+    const sortedDistances = Array.from(sampleDistances).sort((a, b) => a - b);
+    const samples: RouteSample[] = sortedDistances.map((d) => sampleRouteAtDistance(this.activeRoute, d));
 
     let minX = Infinity;
     let maxX = -Infinity;
@@ -903,6 +993,33 @@ export class SimulatorEngine {
     });
     this.routeWorldGroup.add(new THREE.Mesh(roadGeo, roadMat));
 
+    // 1B. Cross-street pavement ribbons at signalized & stop intersections
+    const crossRoadMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.92,
+      metalness: 0,
+      side: THREE.DoubleSide,
+    });
+    const crossCurbMat = new THREE.LineBasicMaterial({ color: 0x475569 });
+    for (const ctrl of this.activeRoute.controls) {
+      const sBefore = sampleRouteAtDistance(this.activeRoute, Math.max(0, ctrl.zMeters - 12));
+      const sAfter = sampleRouteAtDistance(this.activeRoute, Math.min(totalLen, ctrl.zMeters + 16));
+      if (Math.abs(shortestAngleDiffRad(sBefore.headingRad, sAfter.headingRad)) > 0.35) continue;
+
+      const crossRoad = new THREE.Mesh(new THREE.PlaneGeometry(54, 9.2), crossRoadMat);
+      crossRoad.rotation.x = -Math.PI / 2;
+      crossRoad.rotation.z = ctrl.headingRad;
+      crossRoad.position.set(ctrl.x, -0.004, ctrl.z);
+      this.routeWorldGroup.add(crossRoad);
+
+      const edges = new THREE.EdgesGeometry(new THREE.PlaneGeometry(54, 9.2));
+      const edgeLine = new THREE.LineSegments(edges, crossCurbMat);
+      edgeLine.rotation.x = -Math.PI / 2;
+      edgeLine.rotation.z = ctrl.headingRad;
+      edgeLine.position.set(ctrl.x, 0.012, ctrl.z);
+      this.routeWorldGroup.add(edgeLine);
+    }
+
     // 2. Wireframe sidewalks, curbs & crisp dark roadway edge lines
     const sidewalkMat = new THREE.MeshStandardMaterial({
       color: 0xe2e8f0,
@@ -922,23 +1039,26 @@ export class SimulatorEngine {
       new THREE.LineSegments(buildEdgeLineFromSamples(samples, -ROAD_HALF_WIDTH, 0.04), lineMat),
       new THREE.LineSegments(buildEdgeLineFromSamples(samples, ROAD_HALF_WIDTH, 0.04), lineMat),
       new THREE.LineSegments(buildEdgeLineFromSamples(samples, -ROAD_HALF_WIDTH - 3.2, 0.04), faintLineMat),
-      new THREE.LineSegments(buildEdgeLineFromSamples(samples, ROAD_HALF_WIDTH + 3.2, 0.04), faintLineMat),
-      new THREE.LineSegments(buildEdgeLineFromSamples(samples, -0.1, 0.025), faintLineMat),
-      new THREE.LineSegments(buildEdgeLineFromSamples(samples, 0.1, 0.025), faintLineMat)
+      new THREE.LineSegments(buildEdgeLineFromSamples(samples, ROAD_HALF_WIDTH + 3.2, 0.04), faintLineMat)
     );
 
-    // 3. Instanced lane divider dashes along route (frustumCulled=false so dashes never clip)
+    // 3. Instanced centerline lane divider dashes along route (skipping intersection crosswalks)
     const dashStep = 10;
-    const dashCount = Math.min(620, Math.floor(totalLen / dashStep));
-    if (dashCount > 0) {
-      const dashGeo = new THREE.BoxGeometry(0.12, 0.015, 2.8);
+    const rawDashPositions: RouteSample[] = [];
+    for (let d = 4; d < totalLen - 8; d += dashStep) {
+      const inIntersection = this.activeRoute.controls.some((c) => Math.abs(c.zMeters - d) < 11);
+      if (inIntersection) continue;
+      rawDashPositions.push(sampleRouteAtDistance(this.activeRoute, d));
+    }
+    if (rawDashPositions.length > 0) {
+      const dashGeo = new THREE.BoxGeometry(0.14, 0.015, 3.0);
       const dashMat = new THREE.MeshBasicMaterial({ color: 0x64748b });
-      const dashInst = new THREE.InstancedMesh(dashGeo, dashMat, dashCount);
+      const dashInst = new THREE.InstancedMesh(dashGeo, dashMat, rawDashPositions.length);
       dashInst.frustumCulled = false;
       const dummy = new THREE.Object3D();
-      for (let i = 0; i < dashCount; i++) {
-        const s = sampleRouteAtDistance(this.activeRoute, i * dashStep + 3);
-        dummy.position.set(s.x - s.rightX * 1.8, 0.02, s.z - s.rightZ * 1.8);
+      for (let i = 0; i < rawDashPositions.length; i++) {
+        const s = rawDashPositions[i];
+        dummy.position.set(s.x, 0.02, s.z);
         dummy.rotation.set(0, Math.PI - s.headingRad, 0);
         dummy.updateMatrix();
         dashInst.setMatrixAt(i, dummy.matrix);
@@ -947,7 +1067,7 @@ export class SimulatorEngine {
       this.routeWorldGroup.add(dashInst);
     }
 
-    // 4. Multi-story SF buildings + architectural window grids + wireframe outlines
+    // 4. Multi-story SF buildings + architectural window grids + wireframe outlines (strictly road-cleared!)
     const bldgStep = 14;
     const bldgPairs = Math.min(360, Math.floor(totalLen / bldgStep));
     if (bldgPairs > 0) {
@@ -1008,8 +1128,8 @@ export class SimulatorEngine {
           edgePositions.push(...corners[a], ...corners[b]);
         }
 
-        // Architectural horizontal floor bands & vertical window mullions on street-facing facade
-        const faceX = sideSign < 0 ? hx + 0.03 : -hx - 0.03;
+        // Local +X = -right (left side), Local -X = +right (right side): put windows on the STREET-FACING side!
+        const faceX = sideSign < 0 ? -hx - 0.03 : hx + 0.03;
         const floors = Math.min(9, Math.max(2, Math.floor(sy / 3.4)));
         for (let f = 1; f < floors; f++) {
           const fy = -hy + f * 3.4;
@@ -1024,40 +1144,56 @@ export class SimulatorEngine {
         }
       };
 
+      const minBldgRoadClearance = ROAD_HALF_WIDTH + 3.8;
       for (let i = 0; i < bldgPairs; i++) {
         const d = i * bldgStep + 5;
         const s = sampleRouteAtDistance(this.activeRoute, d);
-        const sAhead = sampleRouteAtDistance(this.activeRoute, Math.min(totalLen, d + 12));
-        const turnDelta = Math.abs(shortestAngleDiffRad(s.headingRad, sAhead.headingRad));
-        const skipCorner = turnDelta > 0.26;
+        const sPrev = sampleRouteAtDistance(this.activeRoute, Math.max(0, d - 14));
+        const sAhead = sampleRouteAtDistance(this.activeRoute, Math.min(totalLen, d + 14));
+        const turnDelta =
+          Math.abs(shortestAngleDiffRad(s.headingRad, sAhead.headingRad)) +
+          Math.abs(shortestAngleDiffRad(sPrev.headingRad, s.headingRad));
+        const nearIntersection =
+          turnDelta > 0.20 ||
+          this.activeRoute.controls.some((c) => Math.abs(c.zMeters - d) < 15.5) ||
+          this.activeRoute.hazardZones.some(
+            (h) => h.kind !== 'CONSTRUCTION_ZONE' && Math.abs(h.zMeters - d) < 13.5
+          );
 
         const isSkyscraperZone = d < 360 || (d > 1400 && d < 1850);
-        const hL = skipCorner ? 0.01 : (isSkyscraperZone ? 16 : 10) + ((i * 7) % 20);
-        const hR = skipCorner ? 0.01 : (isSkyscraperZone ? 18 : 11) + ((i * 11) % 24);
+        const hL = (isSkyscraperZone ? 16 : 10) + ((i * 7) % 20);
+        const hR = (isSkyscraperZone ? 18 : 11) + ((i * 11) % 24);
         const rotY = Math.PI - s.headingRad;
 
-        const lx = s.x - s.rightX * 12.6;
-        const lz = s.z - s.rightZ * 12.6;
-        dummy.position.set(lx, hL / 2, lz);
-        dummy.rotation.set(0, rotY, 0);
-        dummy.scale.set(1, hL, 1);
-        dummy.updateMatrix();
-        bldgInst.setMatrixAt(idx, dummy.matrix);
-        bldgInst.setColorAt(idx, i % 2 === 0 ? tintWhite : tintOffWhite);
-        if (!skipCorner) pushBoxEdgesAndWindows(lx, hL / 2, lz, 8.4, hL, 10.6, rotY, -1);
-        idx++;
+        const lx = s.x - s.rightX * 13.6;
+        const lz = s.z - s.rightZ * 13.6;
+        const leftClear = !nearIntersection && this.isBoxClearOfRoad(lx, lz, 4.2, 5.3, rotY, minBldgRoadClearance);
+        if (leftClear) {
+          dummy.position.set(lx, hL / 2, lz);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.set(1, hL, 1);
+          dummy.updateMatrix();
+          bldgInst.setMatrixAt(idx, dummy.matrix);
+          bldgInst.setColorAt(idx, i % 2 === 0 ? tintWhite : tintOffWhite);
+          pushBoxEdgesAndWindows(lx, hL / 2, lz, 8.4, hL, 10.6, rotY, -1);
+          idx++;
+        }
 
-        const rx = s.x + s.rightX * 12.6;
-        const rz = s.z + s.rightZ * 12.6;
-        dummy.position.set(rx, hR / 2, rz);
-        dummy.rotation.set(0, rotY, 0);
-        dummy.scale.set(1, hR, 1);
-        dummy.updateMatrix();
-        bldgInst.setMatrixAt(idx, dummy.matrix);
-        bldgInst.setColorAt(idx, i % 2 === 0 ? tintOffWhite : tintWhite);
-        if (!skipCorner) pushBoxEdgesAndWindows(rx, hR / 2, rz, 8.4, hR, 10.6, rotY, 1);
-        idx++;
+        const rx = s.x + s.rightX * 13.6;
+        const rz = s.z + s.rightZ * 13.6;
+        const rightClear = !nearIntersection && this.isBoxClearOfRoad(rx, rz, 4.2, 5.3, rotY, minBldgRoadClearance);
+        if (rightClear) {
+          dummy.position.set(rx, hR / 2, rz);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.set(1, hR, 1);
+          dummy.updateMatrix();
+          bldgInst.setMatrixAt(idx, dummy.matrix);
+          bldgInst.setColorAt(idx, i % 2 === 0 ? tintOffWhite : tintWhite);
+          pushBoxEdgesAndWindows(rx, hR / 2, rz, 8.4, hR, 10.6, rotY, 1);
+          idx++;
+        }
       }
+      bldgInst.count = idx;
       bldgInst.instanceMatrix.needsUpdate = true;
       if (bldgInst.instanceColor) bldgInst.instanceColor.needsUpdate = true;
       this.routeWorldGroup.add(bldgInst);
@@ -1074,7 +1210,7 @@ export class SimulatorEngine {
       }
     }
 
-    // 4B. Curved-arm SF Streetlights along left & right sidewalks (instanced, frustumCulled=false)
+    // 4B. Curved-arm SF Streetlights along left & right sidewalks (cleared of intersections & corners)
     const lampStep = 28;
     const lampPairs = Math.min(180, Math.floor(totalLen / lampStep));
     if (lampPairs > 0) {
@@ -1095,39 +1231,45 @@ export class SimulatorEngine {
       let lIdx = 0;
       for (let i = 0; i < lampPairs; i++) {
         const d = i * lampStep + 14;
+        if (this.activeRoute.controls.some((c) => Math.abs(c.zMeters - d) < 11)) continue;
         const s = sampleRouteAtDistance(this.activeRoute, d);
         const rotY = Math.PI - s.headingRad;
 
         for (const side of [-1, 1]) {
-          const px = s.x + s.rightX * (side * (ROAD_HALF_WIDTH + 0.55));
-          const pz = s.z + s.rightZ * (side * (ROAD_HALF_WIDTH + 0.55));
+          const px = s.x + s.rightX * (side * (ROAD_HALF_WIDTH + 0.65));
+          const pz = s.z + s.rightZ * (side * (ROAD_HALF_WIDTH + 0.65));
+          if (this.minDistToRoute(px, pz) < ROAD_HALF_WIDTH + 0.35) continue;
+
           dummy.position.set(px, 3.1, pz);
           dummy.rotation.set(0, rotY, 0);
           dummy.scale.set(1, 1, 1);
           dummy.updateMatrix();
           poleInst.setMatrixAt(lIdx, dummy.matrix);
 
-          const ax = s.x + s.rightX * (side * (ROAD_HALF_WIDTH - 0.45));
-          const az = s.z + s.rightZ * (side * (ROAD_HALF_WIDTH - 0.45));
+          const ax = s.x + s.rightX * (side * (ROAD_HALF_WIDTH - 0.35));
+          const az = s.z + s.rightZ * (side * (ROAD_HALF_WIDTH - 0.35));
           dummy.position.set(ax, 6.1, az);
           dummy.updateMatrix();
           armInst.setMatrixAt(lIdx, dummy.matrix);
 
-          const hx = s.x + s.rightX * (side * (ROAD_HALF_WIDTH - 1.35));
-          const hz = s.z + s.rightZ * (side * (ROAD_HALF_WIDTH - 1.35));
+          const hx = s.x + s.rightX * (side * (ROAD_HALF_WIDTH - 1.25));
+          const hz = s.z + s.rightZ * (side * (ROAD_HALF_WIDTH - 1.25));
           dummy.position.set(hx, 6.02, hz);
           dummy.updateMatrix();
           headInst.setMatrixAt(lIdx, dummy.matrix);
           lIdx++;
         }
       }
+      poleInst.count = lIdx;
+      armInst.count = lIdx;
+      headInst.count = lIdx;
       poleInst.instanceMatrix.needsUpdate = true;
       armInst.instanceMatrix.needsUpdate = true;
       headInst.instanceMatrix.needsUpdate = true;
       this.routeWorldGroup.add(poleInst, armInst, headInst);
     }
 
-    // 4C. Wireframe Parked Sedans tucked cleanly along right & left curbs (instanced, frustumCulled=false)
+    // 4C. Wireframe Parked Sedans tucked cleanly onto sidewalk parking bays (never in turns or lanes!)
     const parkStep = 36;
     const parkCount = Math.min(110, Math.floor(totalLen / parkStep));
     if (parkCount > 0) {
@@ -1141,34 +1283,59 @@ export class SimulatorEngine {
       pBodyInst.frustumCulled = false;
       pCabinInst.frustumCulled = false;
       const dummy = new THREE.Object3D();
+      let pIdx = 0;
 
       for (let i = 0; i < parkCount; i++) {
-        const d = i * parkStep + 18;
+        const d = i * parkStep + 24;
+        const nearControlOrHazard =
+          this.activeRoute.controls.some((c) => Math.abs(c.zMeters - d) < 22) ||
+          this.activeRoute.hazardZones.some((h) => Math.abs(h.zMeters - d) < 20);
+        if (nearControlOrHazard) continue;
+
         const s = sampleRouteAtDistance(this.activeRoute, d);
+        const sAhead = sampleRouteAtDistance(this.activeRoute, Math.min(totalLen, d + 14));
+        if (Math.abs(shortestAngleDiffRad(s.headingRad, sAhead.headingRad)) > 0.16) continue;
+
         const side = i % 3 === 0 ? -1 : 1;
         const rotY = Math.PI - s.headingRad;
-        const px = s.x + s.rightX * (side * (ROAD_HALF_WIDTH + 1.1));
-        const pz = s.z + s.rightZ * (side * (ROAD_HALF_WIDTH + 1.1));
+        const px = s.x + s.rightX * (side * (ROAD_HALF_WIDTH + 1.35));
+        const pz = s.z + s.rightZ * (side * (ROAD_HALF_WIDTH + 1.35));
+        if (!this.isBoxClearOfRoad(px, pz, 0.86, 2.05, rotY, ROAD_HALF_WIDTH + 0.3)) continue;
 
         dummy.position.set(px, 0.45, pz);
         dummy.rotation.set(0, rotY, 0);
         dummy.updateMatrix();
-        pBodyInst.setMatrixAt(i, dummy.matrix);
+        pBodyInst.setMatrixAt(pIdx, dummy.matrix);
 
         dummy.position.set(px, 1.0, pz);
         dummy.updateMatrix();
-        pCabinInst.setMatrixAt(i, dummy.matrix);
+        pCabinInst.setMatrixAt(pIdx, dummy.matrix);
+        pIdx++;
       }
+      pBodyInst.count = pIdx;
+      pCabinInst.count = pIdx;
       pBodyInst.instanceMatrix.needsUpdate = true;
       pCabinInst.instanceMatrix.needsUpdate = true;
       this.routeWorldGroup.add(pBodyInst, pCabinInst);
     }
 
-    // 4D. Van Ness BRT Center Bus Shelters along median (UX-006..UX-008)
+    // 4D. Van Ness BRT Bus Shelters tucked along left curb bay (never inside driving lane!)
+    const brtLatLngs: Array<[number, number]> = [
+      [37.7815, -122.4202],
+      [37.7866, -122.4213],
+      [37.7892, -122.4218],
+      [37.7945, -122.4228],
+    ];
     if (totalLen > 2800) {
-      for (const shelterZ of [920, 1345, 1600, 2410]) {
-        if (shelterZ >= totalLen - 40) continue;
+      for (const [blat, blng] of brtLatLngs) {
+        const shelterZ = projectLatLngToRouteDistance(this.activeRoute, blat, blng);
+        if (shelterZ < 40 || shelterZ >= totalLen - 40) continue;
+        if (this.activeRoute.controls.some((c) => Math.abs(c.zMeters - shelterZ) < 22)) continue;
         const bs = sampleRouteAtDistance(this.activeRoute, shelterZ);
+        const sx = bs.x - bs.rightX * (ROAD_HALF_WIDTH + 1.5);
+        const sz = bs.z - bs.rightZ * (ROAD_HALF_WIDTH + 1.5);
+        if (this.minDistToRoute(sx, sz) < ROAD_HALF_WIDTH + 0.9) continue;
+
         const shelter = new THREE.Group();
         const plat = new THREE.Mesh(
           new THREE.BoxGeometry(1.6, 0.25, 11.0),
@@ -1183,70 +1350,96 @@ export class SimulatorEngine {
         canopy.position.set(0, 2.75, 0);
         addWireframeEdges(canopy, 0x1e293b, 15);
         shelter.add(plat, canopy);
-        shelter.position.set(bs.x - bs.rightX * 3.8, 0, bs.z - bs.rightZ * 3.8);
+        shelter.position.set(sx, 0, sz);
         shelter.rotation.y = Math.PI - bs.headingRad;
         this.routeWorldGroup.add(shelter);
       }
     }
 
-    // 5. Signature SF Corridor Landmarks & Storefront Signs (UX-001 .. UX-018)
+    // 5. Signature SF Corridor Landmarks & Storefront Signs snapped to exact GPS positions
     const signPlacements: Array<{ z: number; lat: number; label: string; w?: number }> = [
       { z: 18, lat: ROAD_HALF_WIDTH + 3.6, label: '1455 MARKET ST', w: 5.2 },
-      { z: 32, lat: ROAD_HALF_WIDTH + 3.6, label: 'STARBUCKS', w: 4.4 },
-      { z: 925, lat: -(ROAD_HALF_WIDTH + 3.8), label: "MAX'S OPERA CAFE", w: 5.4 },
-      { z: 945, lat: ROAD_HALF_WIDTH + 3.8, label: "SALTY'S", w: 4.0 },
-      { z: 1310, lat: -(ROAD_HALF_WIDTH + 3.8), label: 'CPMC HOSPITAL', w: 5.6 },
-      { z: 1325, lat: ROAD_HALF_WIDTH + 3.8, label: "TOMMY'S JOYNT", w: 5.0 },
-      { z: 1565, lat: ROAD_HALF_WIDTH + 3.8, label: 'THE REGENCY', w: 5.0 },
+      { z: 36, lat: ROAD_HALF_WIDTH + 3.6, label: 'STARBUCKS', w: 4.4 },
+      {
+        z: projectLatLngToRouteDistance(this.activeRoute, 37.7817, -122.4203),
+        lat: -(ROAD_HALF_WIDTH + 3.8),
+        label: "MAX'S OPERA CAFE",
+        w: 5.4,
+      },
+      {
+        z: projectLatLngToRouteDistance(this.activeRoute, 37.7820, -122.4203),
+        lat: ROAD_HALF_WIDTH + 3.8,
+        label: "SALTY'S",
+        w: 4.0,
+      },
+      {
+        z: projectLatLngToRouteDistance(this.activeRoute, 37.7852, -122.4210),
+        lat: -(ROAD_HALF_WIDTH + 3.8),
+        label: 'CPMC HOSPITAL',
+        w: 5.6,
+      },
+      {
+        z: projectLatLngToRouteDistance(this.activeRoute, 37.7854, -122.4210),
+        lat: ROAD_HALF_WIDTH + 3.8,
+        label: "TOMMY'S JOYNT",
+        w: 5.0,
+      },
+      {
+        z: projectLatLngToRouteDistance(this.activeRoute, 37.7875, -122.4214),
+        lat: ROAD_HALF_WIDTH + 3.8,
+        label: 'THE REGENCY',
+        w: 5.0,
+      },
       { z: totalLen - 35, lat: ROAD_HALF_WIDTH + 3.6, label: '505 BEACH ST', w: 4.8 },
     ];
     for (const sp of signPlacements) {
       if (sp.z < 0 || sp.z > totalLen - 5) continue;
       const ss = sampleRouteAtDistance(this.activeRoute, sp.z);
+      const sx = ss.x + ss.rightX * sp.lat;
+      const sz = ss.z + ss.rightZ * sp.lat;
+      if (this.minDistToRoute(sx, sz) < ROAD_HALF_WIDTH + 2.4) continue;
       const banner = createSignBannerMesh(sp.label, sp.w ?? 5.0, 1.25);
       if (banner) {
-        banner.position.set(
-          ss.x + ss.rightX * sp.lat,
-          3.4,
-          ss.z + ss.rightZ * sp.lat
-        );
-        banner.rotation.y = Math.PI - ss.headingRad + (sp.lat > 0 ? -Math.PI / 2 : Math.PI / 2);
+        banner.position.set(sx, 3.4, sz);
+        banner.rotation.y = -ss.headingRad + (sp.lat > 0 ? -Math.PI * 0.36 : Math.PI * 0.36);
         this.routeWorldGroup.add(banner);
       }
     }
 
     // BART/Muni canopy near Market & Van Ness (UX-002)
     if (totalLen > 200) {
-      const bartS = sampleRouteAtDistance(this.activeRoute, 142);
-      const canopy = createBartCanopyGroup();
-      canopy.position.set(
-        bartS.x + bartS.rightX * (ROAD_HALF_WIDTH + 2.0),
-        0,
-        bartS.z + bartS.rightZ * (ROAD_HALF_WIDTH + 2.0)
-      );
-      canopy.rotation.y = Math.PI - bartS.headingRad;
-      this.routeWorldGroup.add(canopy);
+      const bartZ = Math.max(40, projectLatLngToRouteDistance(this.activeRoute, 37.7750, -122.4191) - 34);
+      const bartS = sampleRouteAtDistance(this.activeRoute, bartZ);
+      const bx = bartS.x + bartS.rightX * (ROAD_HALF_WIDTH + 2.2);
+      const bz = bartS.z + bartS.rightZ * (ROAD_HALF_WIDTH + 2.2);
+      if (this.minDistToRoute(bx, bz) >= ROAD_HALF_WIDTH + 1.0) {
+        const canopy = createBartCanopyGroup();
+        canopy.position.set(bx, 0, bz);
+        canopy.rotation.y = Math.PI - bartS.headingRad;
+        this.routeWorldGroup.add(canopy);
+      }
     }
 
     // SF City Hall Dome + Davies Symphony Hall at Van Ness & Grove (UX-005)
-    if (totalLen > 650) {
-      const chSample = sampleRouteAtDistance(this.activeRoute, 595);
-      const cityHall = createCityHallLandmark();
-      cityHall.position.set(
-        chSample.x + chSample.rightX * 29,
-        0,
-        chSample.z + chSample.rightZ * 29
-      );
-      cityHall.rotation.y = Math.PI - chSample.headingRad;
-      this.routeWorldGroup.add(cityHall);
+    if (totalLen > 700) {
+      const chZ = projectLatLngToRouteDistance(this.activeRoute, 37.7791, -122.4198);
+      const chSample = sampleRouteAtDistance(this.activeRoute, chZ);
+      const chX = chSample.x + chSample.rightX * 30;
+      const chPosZ = chSample.z + chSample.rightZ * 30;
+      if (this.minDistToRoute(chX, chPosZ) >= 16) {
+        const cityHall = createCityHallLandmark();
+        cityHall.position.set(chX, 0, chPosZ);
+        cityHall.rotation.y = Math.PI - chSample.headingRad;
+        this.routeWorldGroup.add(cityHall);
+      }
 
-      const davies = createDaviesSymphonyHall();
-      davies.position.set(
-        chSample.x - chSample.rightX * 28,
-        0,
-        chSample.z - chSample.rightZ * 28
-      );
-      this.routeWorldGroup.add(davies);
+      const dX = chSample.x - chSample.rightX * 29;
+      const dZ = chSample.z - chSample.rightZ * 29;
+      if (this.minDistToRoute(dX, dZ) >= 16) {
+        const davies = createDaviesSymphonyHall();
+        davies.position.set(dX, 0, dZ);
+        this.routeWorldGroup.add(davies);
+      }
     }
 
     // 6. Synchronized 3D Stop Signs and Traffic Signals placed at exact map coordinates
@@ -1607,12 +1800,25 @@ export class SimulatorEngine {
       );
     }
 
-    // Update surrounding traffic along map polyline relative to ego
+    // Update surrounding traffic along map polyline relative to ego (respecting gaps & red lights)
+    const egoLaneIdx = vehicle.laneOffsetMeters < -1.6 ? 0 : 1;
     for (const actor of this.trafficActors) {
-      const relSpeed = running ? actor.speedMps - speedMps : 2.2;
+      const approxActorDist = Math.max(0, Math.min(this.activeRoute.totalDistanceMeters, egoDist + actor.zOffset));
+      const actorRedAhead = this.activeRoute.controls.some(
+        (c) =>
+          c.kind === 'TRAFFIC_SIGNAL' &&
+          c.zMeters - approxActorDist > 1 &&
+          c.zMeters - approxActorDist < 22 &&
+          getSignalStateAtTime(c, timeMs) === 'RED'
+      );
+      const actorEffSpeed = running && !actorRedAhead ? actor.speedMps : actorRedAhead ? 0 : 2.0;
+      const relSpeed = running ? actorEffSpeed - speedMps : 2.0;
       actor.zOffset += relSpeed * dtSec;
       if (actor.zOffset < -34) actor.zOffset = 115;
       if (actor.zOffset > 125) actor.zOffset = -26;
+      if (actor.laneIndex === egoLaneIdx && actor.zOffset >= -10 && actor.zOffset < 10) {
+        actor.zOffset = actor.zOffset >= 0 ? 10.5 : -11.5;
+      }
       const actorDist = Math.max(0, Math.min(this.activeRoute.totalDistanceMeters, egoDist + actor.zOffset));
       const aSample = sampleRouteAtDistance(this.activeRoute, actorDist);
       const ax = aSample.x + aSample.rightX * laneCenterX(actor.laneIndex);

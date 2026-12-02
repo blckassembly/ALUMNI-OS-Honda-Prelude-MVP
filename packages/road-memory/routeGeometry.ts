@@ -120,6 +120,70 @@ export function latLngToLocalXZ(
   return { x, z };
 }
 
+export function distToSegment2DSquared(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number
+): number {
+  const vx = bx - ax;
+  const vz = bz - az;
+  const lenSq = vx * vx + vz * vz;
+  if (lenSq <= 1e-8) {
+    const dx = px - ax;
+    const dz = pz - az;
+    return dx * dx + dz * dz;
+  }
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / lenSq));
+  const cx = ax + vx * t;
+  const cz = az + vz * t;
+  const dx = px - cx;
+  const dz = pz - cz;
+  return dx * dx + dz * dz;
+}
+
+function findDistanceForLocalXZ(
+  localPoints: LocalPointXZ[],
+  cumulativeMeters: number[],
+  px: number,
+  pz: number
+): number {
+  let bestDistSq = Infinity;
+  let bestMeters = 0;
+  for (let i = 0; i < localPoints.length - 1; i++) {
+    const a = localPoints[i];
+    const b = localPoints[i + 1];
+    const vx = b.x - a.x;
+    const vz = b.z - a.z;
+    const lenSq = vx * vx + vz * vz;
+    const t =
+      lenSq <= 1e-8
+        ? 0
+        : Math.max(0, Math.min(1, ((px - a.x) * vx + (pz - a.z) * vz) / lenSq));
+    const cx = a.x + vx * t;
+    const cz = a.z + vz * t;
+    const dSq = (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      const startM = cumulativeMeters[i] ?? 0;
+      const endM = cumulativeMeters[i + 1] ?? startM;
+      bestMeters = startM + (endM - startM) * t;
+    }
+  }
+  return bestMeters;
+}
+
+export function projectLatLngToRouteDistance(
+  route: ActiveRouteGeometry,
+  lat: number,
+  lng: number
+): number {
+  const local = latLngToLocalXZ({ lat, lng }, route.refLat, route.refLng);
+  return findDistanceForLocalXZ(route.localPoints, route.cumulativeMeters, local.x, local.z);
+}
+
 export function inferTurnDirection(maneuverText: string): 'LEFT' | 'RIGHT' | 'STRAIGHT' {
   const upper = maneuverText.toUpperCase();
   if (upper.includes('LEFT') || upper.includes('UTURN_LEFT')) return 'LEFT';
@@ -310,7 +374,11 @@ export function buildRouteGeometryFromPoints(params: {
     params.source === 'corridor-fallback' ||
     (params.originAddress.toLowerCase().includes('1455 market') &&
       params.destinationAddress.toLowerCase().includes('505 beach'));
-  const scaleFromRef = totalDistanceMeters / 4990;
+  const snapLatLng = (lat: number, lng: number, offsetMeters = 0) => {
+    const local = latLngToLocalXZ({ lat, lng }, refLat, refLng);
+    const d = findDistanceForLocalXZ(localPoints, cumulativeMeters, local.x, local.z);
+    return Math.max(12, Math.min(totalDistanceMeters - 12, d + offsetMeters));
+  };
 
   if (isDefaultSfCorridor) {
     const corridorControls: Array<{
@@ -320,30 +388,30 @@ export function buildRouteGeometryFromPoints(params: {
       zMeters: number;
       signalPhaseOffsetSec?: number;
     }> = [
-      { id: 'CTRL_01_MARKET_VANNESS', kind: 'TRAFFIC_SIGNAL', label: 'Market & Van Ness Signal', zMeters: 165 * scaleFromRef, signalPhaseOffsetSec: 2 },
-      { id: 'CTRL_02_VANNESS_HAYES', kind: 'TRAFFIC_SIGNAL', label: 'Van Ness & Hayes St Signal', zMeters: 425 * scaleFromRef, signalPhaseOffsetSec: 15 },
-      { id: 'CTRL_03_VANNESS_GROVE', kind: 'TRAFFIC_SIGNAL', label: 'Van Ness & Grove Signal', zMeters: 590 * scaleFromRef, signalPhaseOffsetSec: 3 },
-      { id: 'CTRL_04_VANNESS_GEARY', kind: 'TRAFFIC_SIGNAL', label: 'Van Ness & Geary Blvd Signal', zMeters: 1330 * scaleFromRef, signalPhaseOffsetSec: 5 },
-      { id: 'CTRL_05_VANNESS_CALIFORNIA', kind: 'TRAFFIC_SIGNAL', label: 'Van Ness & California Signal', zMeters: 1895 * scaleFromRef, signalPhaseOffsetSec: 1 },
-      { id: 'CTRL_06_VANNESS_LOMBARD', kind: 'TRAFFIC_SIGNAL', label: 'Van Ness & Lombard Signal', zMeters: 3065 * scaleFromRef, signalPhaseOffsetSec: 4 },
-      { id: 'CTRL_07_VANNESS_BAY', kind: 'TRAFFIC_SIGNAL', label: 'Van Ness & Bay St Signal', zMeters: 3405 * scaleFromRef, signalPhaseOffsetSec: 3 },
-      { id: 'CTRL_08_BAY_LARKIN', kind: 'STOP_SIGN', label: 'Bay & Larkin Stop Sign', zMeters: 3705 * scaleFromRef },
-      { id: 'CTRL_09_BAY_LEAVENWORTH', kind: 'TRAFFIC_SIGNAL', label: 'Bay & Leavenworth Signal', zMeters: 4000 * scaleFromRef, signalPhaseOffsetSec: 2 },
-      { id: 'CTRL_10_LEAVENWORTH_BEACH', kind: 'STOP_SIGN', label: 'Leavenworth & Beach All-Way Stop', zMeters: 4235 * scaleFromRef },
+      { id: 'CTRL_01_MARKET_VANNESS', kind: 'TRAFFIC_SIGNAL', label: 'Market & Van Ness Signal', zMeters: snapLatLng(37.7750, -122.4191, -11), signalPhaseOffsetSec: 2 },
+      { id: 'CTRL_02_VANNESS_HAYES', kind: 'TRAFFIC_SIGNAL', label: 'Van Ness & Hayes St Signal', zMeters: snapLatLng(37.7777, -122.4195), signalPhaseOffsetSec: 15 },
+      { id: 'CTRL_03_VANNESS_GROVE', kind: 'TRAFFIC_SIGNAL', label: 'Van Ness & Grove Signal', zMeters: snapLatLng(37.7791, -122.4198), signalPhaseOffsetSec: 3 },
+      { id: 'CTRL_04_VANNESS_GEARY', kind: 'TRAFFIC_SIGNAL', label: 'Van Ness & Geary Blvd Signal', zMeters: snapLatLng(37.7858, -122.4211), signalPhaseOffsetSec: 5 },
+      { id: 'CTRL_05_VANNESS_CALIFORNIA', kind: 'TRAFFIC_SIGNAL', label: 'Van Ness & California Signal', zMeters: snapLatLng(37.7908, -122.4221), signalPhaseOffsetSec: 1 },
+      { id: 'CTRL_06_VANNESS_LOMBARD', kind: 'TRAFFIC_SIGNAL', label: 'Van Ness & Lombard Signal', zMeters: snapLatLng(37.8012, -122.4242), signalPhaseOffsetSec: 4 },
+      { id: 'CTRL_07_VANNESS_BAY', kind: 'TRAFFIC_SIGNAL', label: 'Van Ness & Bay St Signal', zMeters: snapLatLng(37.8042, -122.4248, -11), signalPhaseOffsetSec: 3 },
+      { id: 'CTRL_08_BAY_LARKIN', kind: 'STOP_SIGN', label: 'Bay & Larkin Stop Sign', zMeters: snapLatLng(37.8046, -122.4215) },
+      { id: 'CTRL_09_BAY_LEAVENWORTH', kind: 'TRAFFIC_SIGNAL', label: 'Bay & Leavenworth Signal', zMeters: snapLatLng(37.8050, -122.4182, -11), signalPhaseOffsetSec: 2 },
+      { id: 'CTRL_10_LEAVENWORTH_BEACH', kind: 'STOP_SIGN', label: 'Leavenworth & Beach All-Way Stop', zMeters: snapLatLng(37.8070, -122.4186, -11) },
     ];
     for (const c of corridorControls) {
-      if (c.zMeters < totalDistanceMeters - 30) {
+      if (c.zMeters < totalDistanceMeters - 25) {
         controlSpecs.push(c);
       }
     }
 
     hazardSpecs.push(
-      { id: 'HAZ_PED_GROVE', kind: 'PEDESTRIAN_CROSSWALK', label: 'Van Ness & Grove Crosswalk (UX-005)', zMeters: 590 * scaleFromRef },
-      { id: 'HAZ_TRAM_CALIF', kind: 'CABLE_CAR_CROSSING', label: 'California St Cable Car Line (UX-009)', zMeters: 1895 * scaleFromRef },
-      { id: 'HAZ_CONSTR_2850', kind: 'CONSTRUCTION_ZONE', label: '2850 Van Ness Construction Zone (UX-012)', zMeters: 3250 * scaleFromRef },
-      { id: 'HAZ_TRAM_HYDE', kind: 'CABLE_CAR_CROSSING', label: 'Hyde St Cable Car Crossing (UX-014C)', zMeters: 3855 * scaleFromRef },
-      { id: 'HAZ_PED_NORTHPT', kind: 'PEDESTRIAN_CROSSWALK', label: 'Leavenworth & North Point Crosswalk (UX-016)', zMeters: 4120 * scaleFromRef },
-      { id: 'HAZ_PED_BEACH', kind: 'PEDESTRIAN_CROSSWALK', label: 'Leavenworth & Beach Crosswalk (UX-017)', zMeters: 4235 * scaleFromRef }
+      { id: 'HAZ_PED_GROVE', kind: 'PEDESTRIAN_CROSSWALK', label: 'Van Ness & Grove Crosswalk (UX-005)', zMeters: snapLatLng(37.7791, -122.4198) },
+      { id: 'HAZ_TRAM_CALIF', kind: 'CABLE_CAR_CROSSING', label: 'California St Cable Car Line (UX-009)', zMeters: snapLatLng(37.7908, -122.4221) },
+      { id: 'HAZ_CONSTR_2850', kind: 'CONSTRUCTION_ZONE', label: '2850 Van Ness Construction Zone (UX-012)', zMeters: snapLatLng(37.8029, -122.4245) },
+      { id: 'HAZ_TRAM_HYDE', kind: 'CABLE_CAR_CROSSING', label: 'Hyde St Cable Car Crossing (UX-014C)', zMeters: snapLatLng(37.8048, -122.4198) },
+      { id: 'HAZ_PED_NORTHPT', kind: 'PEDESTRIAN_CROSSWALK', label: 'Leavenworth & North Point Crosswalk (UX-016)', zMeters: snapLatLng(37.8060, -122.4184) },
+      { id: 'HAZ_PED_BEACH', kind: 'PEDESTRIAN_CROSSWALK', label: 'Leavenworth & Beach Crosswalk (UX-017)', zMeters: snapLatLng(37.8070, -122.4186, -11) }
     );
   } else {
     // Dynamic custom-address Routes API mode: place initial Stop Sign ahead + controls at turn/step intersections

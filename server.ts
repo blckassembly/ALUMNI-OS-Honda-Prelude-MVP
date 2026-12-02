@@ -16,7 +16,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const isProd = process.env.NODE_ENV === 'production';
 
 const DEFAULT_MUSE_BASE_URL = 'https://api.meta.ai/v1';
-const DEFAULT_MUSE_MODEL = 'muse-ember-1.0';
+const DEFAULT_MUSE_MODEL = 'muse-wonder-1.0';
 
 type AllowedManeuver =
   | 'CONTINUE_IN_LANE'
@@ -41,7 +41,7 @@ interface RedundantNodeHealth {
 const redundantNodes: Record<RedundantNodeHealth['id'], RedundantNodeHealth> = {
   NODE_A_MUSE_PRIMARY: {
     id: 'NODE_A_MUSE_PRIMARY',
-    label: 'Meta Muse API (muse-ember-1.0)',
+    label: 'Meta Muse API (muse-wonder-1.0)',
     role: 'PRIMARY',
     status: 'STANDBY',
     lastLatencyMs: null,
@@ -142,29 +142,54 @@ function sanitizeConfiguredModelId(rawModel: string | undefined): {
   return { model: trimmed, warning: null };
 }
 
-function getMuseConfig(): {
+type MuseApiFormat = 'responses' | 'chat_completions';
+
+interface MuseConfig {
   configured: boolean;
   endpoint: string | null;
   host: string | null;
   apiKey: string | null;
   model: string;
+  apiFormat: MuseApiFormat;
   configWarning: string | null;
-} {
+}
+
+function getMuseConfig(): MuseConfig {
   const rawBase = (process.env.MODEL_BASE_URL ?? process.env.MUSE_API_URL ?? DEFAULT_MUSE_BASE_URL).trim();
   const apiKey = (process.env.MODEL_API_KEY ?? process.env.MUSE_API_KEY ?? '').trim();
   const { model, warning: configWarning } = sanitizeConfiguredModelId(
     process.env.MODEL_ID ?? process.env.MUSE_API_MODEL
   );
+  const preferResponses = model.toLowerCase().includes('wonder');
 
   try {
     const parsed = new URL(rawBase);
     if (parsed.protocol !== 'https:' || isRestrictedHost(parsed.hostname)) {
-      return { configured: false, endpoint: null, host: parsed.hostname, apiKey: null, model, configWarning };
+      return {
+        configured: false,
+        endpoint: null,
+        host: parsed.hostname,
+        apiKey: null,
+        model,
+        apiFormat: preferResponses ? 'responses' : 'chat_completions',
+        configWarning,
+      };
     }
     const cleanPath = parsed.pathname.replace(/\/+$/, '');
-    parsed.pathname = cleanPath.endsWith('/chat/completions')
-      ? cleanPath
-      : `${cleanPath}/chat/completions`;
+    let apiFormat: MuseApiFormat;
+    if (cleanPath.endsWith('/responses')) {
+      apiFormat = 'responses';
+      parsed.pathname = cleanPath;
+    } else if (cleanPath.endsWith('/chat/completions')) {
+      apiFormat = 'chat_completions';
+      parsed.pathname = cleanPath;
+    } else if (preferResponses) {
+      apiFormat = 'responses';
+      parsed.pathname = `${cleanPath}/responses`;
+    } else {
+      apiFormat = 'chat_completions';
+      parsed.pathname = `${cleanPath}/chat/completions`;
+    }
     const hasKey = Boolean(apiKey && apiKey !== 'MY_MODEL_API_KEY');
     return {
       configured: hasKey,
@@ -172,11 +197,75 @@ function getMuseConfig(): {
       host: parsed.hostname,
       apiKey: hasKey ? apiKey : null,
       model,
+      apiFormat,
       configWarning,
     };
   } catch {
-    return { configured: false, endpoint: null, host: null, apiKey: null, model, configWarning };
+    return {
+      configured: false,
+      endpoint: null,
+      host: null,
+      apiKey: null,
+      model,
+      apiFormat: preferResponses ? 'responses' : 'chat_completions',
+      configWarning,
+    };
   }
+}
+
+function buildMuseRequestPayload(cfg: MuseConfig, systemPrompt: string, userPrompt: string): Record<string, unknown> {
+  if (cfg.apiFormat === 'responses') {
+    return {
+      model: cfg.model,
+      reasoning: { effort: 'low' },
+      instructions: systemPrompt,
+      input: [
+        {
+          role: 'user',
+          content: [{ type: 'input_text', text: userPrompt }],
+        },
+      ],
+      stream: false,
+    };
+  }
+  return {
+    model: cfg.model,
+    temperature: 0.1,
+    max_tokens: 900,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
+  };
+}
+
+function extractMuseResponseText(body: unknown, apiFormat: MuseApiFormat): string {
+  if (!body || typeof body !== 'object') return '';
+  const data = body as Record<string, unknown>;
+  if (apiFormat === 'responses') {
+    if (typeof data.output_text === 'string' && data.output_text.trim()) {
+      return data.output_text.trim();
+    }
+    const output = Array.isArray(data.output) ? data.output : [];
+    const chunks: string[] = [];
+    for (const item of output) {
+      if (!item || typeof item !== 'object') continue;
+      const msg = item as { type?: unknown; content?: unknown };
+      if (msg.type === 'message' && Array.isArray(msg.content)) {
+        for (const part of msg.content) {
+          if (!part || typeof part !== 'object') continue;
+          const p = part as { type?: unknown; text?: unknown };
+          if ((p.type === 'output_text' || typeof p.text === 'string') && typeof p.text === 'string') {
+            chunks.push(p.text);
+          }
+        }
+      }
+    }
+    return chunks.join('\n').trim();
+  }
+  const choices = Array.isArray(data.choices) ? data.choices : [];
+  const first = choices[0] as { message?: { content?: unknown } } | undefined;
+  return typeof first?.message?.content === 'string' ? first.message.content.trim() : '';
 }
 
 async function readSafeUpstreamError(upstream: globalThis.Response): Promise<string> {
@@ -317,6 +406,7 @@ async function startServer() {
 
   app.get('/api/muse/status', (_req: Request, res: Response) => {
     const cfg = getMuseConfig();
+    redundantNodes.NODE_A_MUSE_PRIMARY.label = `Meta Muse API (${cfg.model})`;
     const geminiConfigured = Boolean(getGeminiClient());
     if (!cfg.configured) {
       redundantNodes.NODE_A_MUSE_PRIMARY.status = 'UNCONFIGURED';
@@ -343,6 +433,7 @@ async function startServer() {
   app.post('/api/muse/probe', async (req: Request, res: Response) => {
     const adapter = String(req.body?.adapter ?? 'muse-ember-api');
     const cfg = getMuseConfig();
+    redundantNodes.NODE_A_MUSE_PRIMARY.label = `Meta Muse API (${cfg.model})`;
     const started = Date.now();
     let metaMuseError: string | null = null;
 
@@ -354,22 +445,19 @@ async function startServer() {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${cfg.apiKey}`,
           },
-          body: JSON.stringify({
-            model: cfg.model,
-            max_tokens: 700,
-            messages: [
-              { role: 'system', content: 'Respond with JSON {"maneuver":"CONTINUE_IN_LANE","targetSpeedMph":25}' },
-              { role: 'user', content: 'Probe Market St 25 MPH corridor' },
-            ],
-          }),
-          signal: AbortSignal.timeout(6500),
+          body: JSON.stringify(
+            buildMuseRequestPayload(
+              cfg,
+              'Reply ONLY with JSON {"maneuver":"CONTINUE_IN_LANE","targetSpeedMph":25}',
+              'Probe Market St 25 MPH corridor'
+            )
+          ),
+          signal: AbortSignal.timeout(9500),
         });
         const latencyMs = Date.now() - started;
         if (upstream.ok) {
-          const body = (await upstream.json()) as {
-            choices?: Array<{ message?: { content?: string | null } }>;
-          };
-          const rawContent = (body.choices?.[0]?.message?.content ?? '').trim();
+          const body = await upstream.json();
+          const rawContent = extractMuseResponseText(body, cfg.apiFormat);
           if (rawContent) {
             redundantNodes.NODE_A_MUSE_PRIMARY.status = 'ONLINE';
             redundantNodes.NODE_A_MUSE_PRIMARY.lastLatencyMs = latencyMs;
@@ -433,6 +521,7 @@ async function startServer() {
     const adapter = String(req.body?.adapter ?? 'muse-ember-api');
     const snapshot = (req.body?.snapshot ?? {}) as Record<string, unknown>;
     const cfg = getMuseConfig();
+    redundantNodes.NODE_A_MUSE_PRIMARY.label = `Meta Muse API (${cfg.model})`;
     const started = Date.now();
     let metaMuseError: string | null = null;
 
@@ -444,27 +533,19 @@ async function startServer() {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${cfg.apiKey}`,
           },
-          body: JSON.stringify({
-            model: cfg.model,
-            temperature: 0.1,
-            max_tokens: 900,
-            messages: [
-              {
-                role: 'system',
-                content:
-                  'Return strict JSON {"maneuver":"CONTINUE_IN_LANE|REDUCE_SPEED|CHANGE_LANE_LEFT|CHANGE_LANE_RIGHT|YIELD|TURN_WHEN_PERMITTED|REQUEST_STOP","targetSpeedMph":number,"rationale":"short string"}.',
-              },
-              { role: 'user', content: JSON.stringify(snapshot) },
-            ],
-          }),
-          signal: AbortSignal.timeout(6500),
+          body: JSON.stringify(
+            buildMuseRequestPayload(
+              cfg,
+              'Return strict JSON {"maneuver":"CONTINUE_IN_LANE|REDUCE_SPEED|CHANGE_LANE_LEFT|CHANGE_LANE_RIGHT|YIELD|TURN_WHEN_PERMITTED|REQUEST_STOP","targetSpeedMph":number,"rationale":"short string"}.',
+              JSON.stringify(snapshot)
+            )
+          ),
+          signal: AbortSignal.timeout(9500),
         });
         const latencyMs = Date.now() - started;
         if (upstream.ok) {
-          const body = (await upstream.json()) as {
-            choices?: Array<{ message?: { content?: string | null } }>;
-          };
-          const content = body.choices?.[0]?.message?.content ?? '';
+          const body = await upstream.json();
+          const content = extractMuseResponseText(body, cfg.apiFormat);
           const match = /\{[\s\S]*\}/.exec(content);
           const parsed = match ? (JSON.parse(match[0]) as Record<string, unknown>) : null;
           if (parsed && typeof parsed.maneuver === 'string') {

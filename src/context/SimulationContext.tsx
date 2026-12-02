@@ -16,6 +16,7 @@ import {
 import {
   createDefaultCorridorGeometry,
   getSignalStateAtTime,
+  projectLatLngToRouteDistance,
   sampleRouteAtDistance,
   type ActiveRouteGeometry,
   type RouteSample,
@@ -538,8 +539,9 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           controlSpeedCapMph = Math.min(controlSpeedCapMph, 14);
         }
 
-        // UX-010 Broadway stop-and-go corridor pacing
-        if (egoDist >= 2375 && egoDist <= 2495) {
+        // UX-010 Broadway stop-and-go corridor pacing (scaled to active route)
+        const broadwayRatio = egoDist / Math.max(1, totalRouteMetersRef.current);
+        if (broadwayRatio >= 0.495 && broadwayRatio <= 0.535) {
           controlSpeedCapMph = Math.min(controlSpeedCapMph, 10);
         }
 
@@ -952,10 +954,20 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const route = activeRouteRef.current;
       if (!route) return;
 
-      const scale = route.totalDistanceMeters / Math.max(1, 4990);
+      const projectedMeters = projectLatLngToRouteDistance(route, stage.lat, stage.lng);
+      const approachOffset =
+        stage.code === 'UX-002' ||
+        stage.code === 'UX-003' ||
+        stage.code === 'UX-013' ||
+        stage.code === 'UX-015' ||
+        stage.code === 'UX-017'
+          ? -15
+          : stage.code === 'UX-012'
+            ? -18
+            : 0;
       const targetMeters = Math.min(
         route.totalDistanceMeters,
-        Math.max(0, stage.zMeters * scale)
+        Math.max(0, (stage.code === 'UX-001' ? 0 : stage.code === 'UX-019' ? route.totalDistanceMeters : projectedMeters + approachOffset))
       );
 
       // Clear prior stop signs so stopped state stays crisp for the chosen intersection
@@ -1095,10 +1107,13 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const scenarioDef = engineRef.current?.getScenarioDefinition() ?? getCorridorZoneAt('san-francisco', 0) as never;
   const currentCorridorZone = getCorridorZoneAt(scenarioId, vehicleState.distanceTraveledMeters);
-  const activeStage = getCorridorStageAt(vehicleState.distanceTraveledMeters);
+  const normalizedMeters =
+    vehicleState.distanceTraveledMeters *
+    (4990 / Math.max(1, activeRoute.totalDistanceMeters || 4990));
+  const activeStage = getCorridorStageAt(normalizedMeters);
   const driverPillText =
     driverPillState === 'MUSE_CONNECTED'
-      ? 'MUSE EMBER · CONNECTED'
+      ? 'MUSE WONDER · CONNECTED'
       : driverPillState === 'STANDBY_CONNECTED'
         ? 'MUSE STANDBY · CONNECTED'
         : driverPillState === 'CONNECTING'

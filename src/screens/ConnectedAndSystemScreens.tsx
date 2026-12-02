@@ -48,7 +48,7 @@ export const Screen12Connectivity: React.FC = () => {
       <Panel padding="lg" className="col-span-12 lg:col-span-7 flex flex-col justify-between overflow-y-auto alumni-scroll">
         <div>
           <PanelHeader
-            title="12 · MUSE EMBER GATEWAY & CONNECTIVITY"
+            title="12 · META MUSE GATEWAY & CONNECTIVITY"
             right={
               <StatusLabel tone={offlineMode ? 'caution' : museConnected ? 'nominal' : 'caution'} boxed>
                 {offlineMode ? 'OFFLINE EDGE' : museConnected ? 'GATEWAY ONLINE' : 'EDGE FALLBACK'}
@@ -59,8 +59,8 @@ export const Screen12Connectivity: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-4">
             {(
               [
-                ['muse-ember-api', 'Muse Ember 1.0 API', 'Primary external inference'],
-                ['muse-ember-lite', 'Muse Ember Lite', 'Low-latency urban profile'],
+                ['muse-ember-api', 'Muse Wonder 1.0 API', 'Primary external inference'],
+                ['muse-ember-lite', 'Muse Lite Profile', 'Low-latency urban profile'],
                 ['muse-ember-hydrogen', 'Gemini Standby', 'Gemini 4 Hydrogen node'],
               ] as const
             ).map(([mode, title, sub]) => (
