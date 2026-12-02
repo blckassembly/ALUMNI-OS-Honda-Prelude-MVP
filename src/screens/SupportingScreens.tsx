@@ -46,9 +46,9 @@ export const IdentityAndAccessScreens: React.FC = () => {
         />
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-2">
           <div>
-            <MetricRow label="Access PIN" value="369 (Driver Enrolled)" />
+            <MetricRow label="Vehicle Access" value="Direct Drive Ready" tone="nominal" />
             <MetricRow label="Digital Key" value="Honda Prelude Owner Credential" tone="cyan" />
-            <MetricRow label="Biometric Fallback" value="Active" tone="nominal" />
+            <MetricRow label="Route Sync" value="Follows Active Map Path" tone="nominal" />
           </div>
           <CalloutBox title="DIGITAL KEY CREDENTIAL">
             <div className="flex items-center gap-2 mb-1 text-neutral-900 font-semibold">
@@ -56,7 +56,7 @@ export const IdentityAndAccessScreens: React.FC = () => {
               <KeyRound className="w-4 h-4 text-emerald-600" />
               <span>Hardware-Backed Keychain</span>
             </div>
-            Use PIN 369 on the Drive screen access keypad to unlock the vehicle and lock in your San Francisco corridor route.
+            Vehicle access is unlocked by default. Start Drive immediately from the split screen or customize your origin and destination addresses.
           </CalloutBox>
         </div>
       </div>

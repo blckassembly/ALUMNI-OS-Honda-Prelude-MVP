@@ -17,9 +17,12 @@ export interface MuseNodeHealth {
 
 export interface MuseGatewayStatus {
   configured: boolean;
+  metaMuseConfigured?: boolean;
   geminiConfigured: boolean;
+  liveVerified?: boolean;
   model: string;
   host: string | null;
+  configWarning?: string | null;
   nodes: MuseNodeHealth[];
   totalFailovers: number;
 }
@@ -32,6 +35,7 @@ export interface MuseProbeResult {
   maneuver?: string;
   targetSpeedMph?: number;
   error?: string;
+  metaMuseError?: string | null;
 }
 
 export interface MuseStressTestResult {
@@ -183,7 +187,14 @@ export class MuseDriverClient {
   public async decide(
     adapter: MuseAdapterMode,
     snapshot: CompactSceneSnapshot
-  ): Promise<{ decision: MuseDecision; latencyMs: number; fallbackUsed: boolean }> {
+  ): Promise<{
+    decision: MuseDecision;
+    latencyMs: number;
+    fallbackUsed: boolean;
+    liveConnected?: boolean;
+    standbyFailover?: boolean;
+    metaMuseError?: string | null;
+  }> {
     const res = await fetch('/api/muse/decide', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -196,6 +207,9 @@ export class MuseDriverClient {
       decision: MuseDecision;
       latencyMs: number;
       fallbackUsed: boolean;
+      liveConnected?: boolean;
+      standbyFailover?: boolean;
+      metaMuseError?: string | null;
     };
   }
 

@@ -14,6 +14,13 @@ import {
   type ScenarioId,
 } from '../../packages/road-memory';
 import {
+  createDefaultCorridorGeometry,
+  getSignalStateAtTime,
+  sampleRouteAtDistance,
+  type ActiveRouteGeometry,
+  type RouteSample,
+} from '../../packages/road-memory/routeGeometry';
+import {
   SafetySupervisor,
   type MuseDecision,
   type SafetyValidationResult,
@@ -42,16 +49,24 @@ import {
 } from '../../packages/muse-driver';
 import { SimulatorEngine, type ViewportCameraMode } from '../../packages/simulator/SimulatorEngine';
 import {
+  getCorridorStageAt,
   getCorridorZoneAt,
+  SF_CORRIDOR_STAGES,
   SF_DEFAULT_DESTINATION_ADDRESS,
   SF_DEFAULT_ORIGIN_ADDRESS,
+  type CorridorStageDef,
   type CorridorZoneDef,
   type ScenarioDefinition,
 } from '../../scenarios/san-francisco';
 
 export type SimulationStatus = 'READY' | 'RUNNING' | 'PAUSED' | 'FINISHED' | 'SAFE_STOPPED';
 export type AutonomyState = 'DISENGAGED' | 'ENGAGED_MUSE' | 'FALLBACK_LOCAL' | 'SAFETY_OVERRIDE';
-export type DriverPillState = 'DEMO_UNCONNECTED' | 'FALLBACK_ACTIVE' | 'MUSE_CONNECTED';
+export type DriverPillState =
+  | 'DEMO_UNCONNECTED'
+  | 'CONNECTING'
+  | 'FALLBACK_ACTIVE'
+  | 'MUSE_CONNECTED'
+  | 'STANDBY_CONNECTED';
 
 export interface LiveRouteMetaState {
   distanceMeters: number;
@@ -93,6 +108,8 @@ export interface SimulationContextValue {
   scenarioId: ScenarioId;
   scenarioDef: ScenarioDefinition;
   currentCorridorZone: CorridorZoneDef;
+  activeStage: CorridorStageDef;
+  jumpToStage: (stageCode: string) => void;
   simStatus: SimulationStatus;
   autonomyState: AutonomyState;
   selectScenario: (id: ScenarioId) => void;
@@ -125,6 +142,9 @@ export interface SimulationContextValue {
   driverPillText: string;
   liveRouteMeta: LiveRouteMetaState | null;
   setLiveRouteMeta: (meta: LiveRouteMetaState | null) => void;
+  activeRoute: ActiveRouteGeometry;
+  setActiveRouteGeometry: (route: ActiveRouteGeometry) => void;
+  currentRouteSample: RouteSample;
   totalRouteMeters: number;
   museCalling: boolean;
   museProbing: boolean;
@@ -218,6 +238,27 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [activeScreen, setActiveScreen] = useState<number>(16);
 
   const engineRef = useRef<SimulatorEngine | null>(null);
+  const attachedViewportRef = useRef<{
+    el: HTMLElement | null;
+    mode: ViewportCameraMode;
+  }>({ el: null, mode: { kind: 'DRIVE_CHASE' } });
+  const activeRouteRef = useRef<ActiveRouteGeometry | null>(null);
+
+  const ensureEngine = useCallback((): SimulatorEngine | null => {
+    if (typeof window === 'undefined') return null;
+    if (!engineRef.current || engineRef.current.isDisposed()) {
+      const next = new SimulatorEngine();
+      if (activeRouteRef.current) {
+        next.setRouteGeometry(activeRouteRef.current);
+      }
+      engineRef.current = next;
+      if (attachedViewportRef.current.el) {
+        next.attachViewport(attachedViewportRef.current.el, attachedViewportRef.current.mode);
+      }
+    }
+    return engineRef.current;
+  }, []);
+
   if (!engineRef.current && typeof window !== 'undefined') {
     engineRef.current = new SimulatorEngine();
   }
@@ -228,10 +269,10 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const telemetryRef = useRef<TelemetryAndBudgetTracker>(new TelemetryAndBudgetTracker());
   const museClientRef = useRef<MuseDriverClient>(new MuseDriverClient());
 
-  const [carUnlocked, setCarUnlocked] = useState<boolean>(false);
+  const [carUnlocked, setCarUnlocked] = useState<boolean>(true);
   const [originAddress, setOriginAddress] = useState<string>(SF_DEFAULT_ORIGIN_ADDRESS);
   const [destinationAddress, setDestinationAddress] = useState<string>(SF_DEFAULT_DESTINATION_ADDRESS);
-  const [routeLocked, setRouteLocked] = useState<boolean>(false);
+  const [routeLocked, setRouteLocked] = useState<boolean>(true);
 
   const [scenarioId, setScenarioId] = useState<ScenarioId>('san-francisco');
   const [simStatus, setSimStatus] = useState<SimulationStatus>('READY');
@@ -242,6 +283,9 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [offlineMode, setOfflineMode] = useState<boolean>(false);
   const [museConnected, setMuseConnected] = useState<boolean>(false);
   const [driverPillState, setDriverPillState] = useState<DriverPillState>('DEMO_UNCONNECTED');
+  const [activeRoute, setActiveRouteState] = useState<ActiveRouteGeometry>(() =>
+    createDefaultCorridorGeometry()
+  );
   const [liveRouteMeta, setLiveRouteMeta] = useState<LiveRouteMetaState | null>(null);
   const [museCalling, setMuseCalling] = useState<boolean>(false);
   const [museProbing, setMuseProbing] = useState<boolean>(false);
@@ -299,6 +343,15 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const lastSafetyRef = useRef<SafetyValidationResult>(lastSafetyValidation);
   const latestPerceptionRef = useRef<PerceptionFrame>(INITIAL_PERCEPTION);
   const totalRouteMetersRef = useRef<number>(4820);
+  activeRouteRef.current = activeRoute;
+  const destinationAddressRef = useRef<string>(destinationAddress);
+  const lastMuseProbeRef = useRef<MuseProbeResult | null>(lastMuseProbe);
+  lastMuseProbeRef.current = lastMuseProbe;
+  const museCallInFlightRef = useRef<boolean>(false);
+  const museProbeInFlightRef = useRef<boolean>(false);
+  const bootProbedRef = useRef<boolean>(false);
+  const clearedStopIdsRef = useRef<Set<string>>(new Set());
+  const activeStopHoldRef = useRef<{ id: string; stoppedSinceMs: number | null; label: string } | null>(null);
 
   simStatusRef.current = simStatus;
   autonomyStateRef.current = autonomyState;
@@ -307,10 +360,30 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   conflictActiveRef.current = conflictActive;
   selectedCameraIdRef.current = selectedCameraId;
   lastSafetyRef.current = lastSafetyValidation;
+  activeRouteRef.current = activeRoute;
+  destinationAddressRef.current = destinationAddress;
   totalRouteMetersRef.current =
-    liveRouteMeta?.distanceMeters && liveRouteMeta.distanceMeters > 0
-      ? liveRouteMeta.distanceMeters
-      : (engineRef.current?.getScenarioDefinition().totalLengthMeters ?? 4820);
+    activeRoute.totalDistanceMeters > 0
+      ? activeRoute.totalDistanceMeters
+      : liveRouteMeta?.distanceMeters && liveRouteMeta.distanceMeters > 0
+        ? liveRouteMeta.distanceMeters
+        : (engineRef.current?.getScenarioDefinition().totalLengthMeters ?? 4820);
+
+  const setActiveRouteGeometry = useCallback((route: ActiveRouteGeometry) => {
+    activeRouteRef.current = route;
+    clearedStopIdsRef.current.clear();
+    activeStopHoldRef.current = null;
+    setActiveRouteState(route);
+    ensureEngine()?.setRouteGeometry(route);
+    setLiveRouteMeta({
+      distanceMeters: route.totalDistanceMeters,
+      durationMillis: route.durationMillis,
+      staticDurationMillis: Math.round(route.durationMillis * 0.84),
+      trafficRatio: 1.19,
+      pointCount: route.polylineLatLngs.length,
+      source: 'routes-api',
+    });
+  }, [ensureEngine]);
 
   const syncTelemetryState = useCallback(() => {
     setBudget(telemetryRef.current.getBudgetSnapshot());
@@ -323,24 +396,31 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     try {
       const status = await museClientRef.current.getStatus();
       setMuseGatewayStatus(status);
-      if (status.configured && !offlineModeRef.current) {
+      if (offlineModeRef.current) {
+        setMuseConnected(false);
+        setDriverPillState('FALLBACK_ACTIVE');
+        return;
+      }
+      if (status.liveVerified) {
+        const primaryOnline = status.nodes.some(
+          (n) => n.id === 'NODE_A_MUSE_PRIMARY' && n.status === 'ONLINE'
+        );
         setMuseConnected(true);
-        setDriverPillState('MUSE_CONNECTED');
+        setDriverPillState(primaryOnline ? 'MUSE_CONNECTED' : 'STANDBY_CONNECTED');
       } else {
         setMuseConnected(false);
-        setDriverPillState(offlineModeRef.current ? 'FALLBACK_ACTIVE' : 'DEMO_UNCONNECTED');
+        setDriverPillState((prev) =>
+          prev === 'CONNECTING'
+            ? 'CONNECTING'
+            : simStatusRef.current === 'RUNNING'
+              ? 'FALLBACK_ACTIVE'
+              : 'DEMO_UNCONNECTED'
+        );
       }
     } catch {
       setMuseConnected(false);
     }
   }, []);
-
-  useEffect(() => {
-    void refreshMuseStatus();
-    return () => {
-      engineRef.current?.dispose();
-    };
-  }, [refreshMuseStatus]);
 
   // 60fps simulation loop driving Three.js viewport + vehicle physics + safety supervisor
   useEffect(() => {
@@ -351,29 +431,144 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     const frame = (now: number) => {
       const dtSec = Math.min(0.08, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
+      const wallNowMs = Date.now();
 
-      const engine = engineRef.current;
+      const engine = ensureEngine();
       const adapter = vehicleAdapterRef.current;
       const isRunning = simStatusRef.current === 'RUNNING';
+      const egoDist = adapter.state.distanceTraveledMeters;
       const activeDecision = lastSafetyRef.current.approvedDecision;
-      const zone = getCorridorZoneAt('san-francisco', adapter.state.distanceTraveledMeters);
+      const zone = getCorridorZoneAt('san-francisco', egoDist);
+      const route = activeRouteRef.current ?? activeRoute;
+      const routeSample = sampleRouteAtDistance(route, egoDist);
 
+      // Synchronized speed cap & lane maneuvers for map Stop Signs, Signals, Pedestrians, Construction & Traffic
+      let controlSpeedCapMph = zone.speedLimitMph;
+      let stopControlActive = false;
+      let autoConstrDetour = false;
+
+      if (isRunning) {
+        const nextStop = route.controls.find(
+          (c) =>
+            c.kind === 'STOP_SIGN' &&
+            !clearedStopIdsRef.current.has(c.id) &&
+            c.zMeters - egoDist >= -2.5 &&
+            c.zMeters - egoDist <= 65
+        );
+        if (nextStop) {
+          const stopLineDist = nextStop.zMeters - 3.5 - egoDist;
+          stopControlActive = true;
+          if (stopLineDist <= 2.4) {
+            controlSpeedCapMph = 0;
+            if (adapter.state.speedMph < 0.45) {
+              if (!activeStopHoldRef.current || activeStopHoldRef.current.id !== nextStop.id) {
+                activeStopHoldRef.current = {
+                  id: nextStop.id,
+                  stoppedSinceMs: wallNowMs,
+                  label: nextStop.label,
+                };
+              } else if (
+                activeStopHoldRef.current.stoppedSinceMs !== null &&
+                wallNowMs - activeStopHoldRef.current.stoppedSinceMs >= 1600
+              ) {
+                clearedStopIdsRef.current.add(nextStop.id);
+                activeStopHoldRef.current = null;
+                stopControlActive = false;
+                controlSpeedCapMph = zone.speedLimitMph;
+                telemetryRef.current.recordEvent('NAVIGATION', `Completed stop at ${nextStop.label}.`);
+                syncTelemetryState();
+              }
+            }
+          } else {
+            controlSpeedCapMph = Math.min(
+              controlSpeedCapMph,
+              Math.max(4, stopLineDist * 0.52)
+            );
+          }
+        }
+
+        const nextSignal = route.controls.find(
+          (c) => c.kind === 'TRAFFIC_SIGNAL' && c.zMeters - egoDist >= -1.5 && c.zMeters - egoDist <= 68
+        );
+        if (nextSignal) {
+          const sigState = getSignalStateAtTime(nextSignal, wallNowMs);
+          if (sigState === 'RED' || sigState === 'YELLOW') {
+            const sigLineDist = nextSignal.zMeters - 3.5 - egoDist;
+            if (sigLineDist <= 58) {
+              stopControlActive = true;
+              controlSpeedCapMph =
+                sigLineDist <= 2.4
+                  ? 0
+                  : Math.min(controlSpeedCapMph, Math.max(4, sigLineDist * 0.5));
+            }
+          }
+        }
+
+        // Pedestrian crosswalk yielding (UX-005 Van Ness & Grove, UX-016 North Point, UX-017 Beach)
+        const nearPedZone = route.hazardZones.find(
+          (h) =>
+            h.kind === 'PEDESTRIAN_CROSSWALK' &&
+            h.zMeters - egoDist >= -2 &&
+            h.zMeters - egoDist <= 30
+        );
+        if (nearPedZone) {
+          controlSpeedCapMph = Math.min(controlSpeedCapMph, 6);
+        }
+
+        // Cable car crossing awareness (UX-009 California St, UX-014C Hyde St)
+        const nearTramZone = route.hazardZones.find(
+          (h) =>
+            h.kind === 'CABLE_CAR_CROSSING' &&
+            h.zMeters - egoDist >= -2 &&
+            h.zMeters - egoDist <= 38
+        );
+        if (nearTramZone) {
+          controlSpeedCapMph = Math.min(controlSpeedCapMph, 16);
+        }
+
+        // 2850 Van Ness Construction Zone detour left around cones (UX-012)
+        const nearConstr = route.hazardZones.find(
+          (h) =>
+            h.kind === 'CONSTRUCTION_ZONE' &&
+            h.zMeters - egoDist >= -10 &&
+            h.zMeters - egoDist <= 42
+        );
+        if (nearConstr) {
+          autoConstrDetour = true;
+          controlSpeedCapMph = Math.min(controlSpeedCapMph, 14);
+        }
+
+        // UX-010 Broadway stop-and-go corridor pacing
+        if (egoDist >= 2375 && egoDist <= 2495) {
+          controlSpeedCapMph = Math.min(controlSpeedCapMph, 10);
+        }
+
+        // UX-018 Destination approach deceleration into 505 Beach St
+        const distToDest = totalRouteMetersRef.current - egoDist;
+        if (distToDest <= 280) {
+          controlSpeedCapMph = Math.min(controlSpeedCapMph, distToDest < 25 ? 4 : 8);
+        }
+      }
+
+      const decisionSpeed = activeDecision.targetSpeedMph > 0 ? activeDecision.targetSpeedMph : zone.speedLimitMph;
       const targetSpeed = isRunning
-        ? Math.min(zone.speedLimitMph, activeDecision.targetSpeedMph || zone.speedLimitMph)
+        ? Math.min(zone.speedLimitMph, decisionSpeed, controlSpeedCapMph)
         : 0;
       const targetLaneOffset =
-        activeDecision.maneuver === 'CHANGE_LANE_LEFT'
+        activeDecision.maneuver === 'CHANGE_LANE_LEFT' || autoConstrDetour
           ? -3.6
           : activeDecision.maneuver === 'CHANGE_LANE_RIGHT'
             ? 0
             : 0;
       const turnSignal: TurnSignalState =
-        activeDecision.maneuver === 'CHANGE_LANE_LEFT'
+        activeDecision.maneuver === 'CHANGE_LANE_LEFT' || autoConstrDetour
           ? 'LEFT'
           : activeDecision.maneuver === 'CHANGE_LANE_RIGHT' ||
               activeDecision.maneuver === 'TURN_WHEN_PERMITTED'
             ? 'RIGHT'
-            : 'OFF';
+            : isRunning && routeSample.upcomingTurn !== 'OFF'
+              ? routeSample.upcomingTurn
+              : 'OFF';
 
       const steppedVehicle = adapter.step({
         dtSec,
@@ -386,7 +581,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       if (isRunning && steppedVehicle.distanceTraveledMeters >= totalRouteMetersRef.current) {
         setSimStatus('FINISHED');
         setAutonomyState('DISENGAGED');
-        telemetryRef.current.recordEvent('NAVIGATION', 'Arrived at 505 Beach St Ste 110.');
+        telemetryRef.current.recordEvent('NAVIGATION', `Arrived at ${destinationAddressRef.current}.`);
         syncTelemetryState();
       }
 
@@ -398,7 +593,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           selectedCameraId: selectedCameraIdRef.current,
           conflictActive: conflictActiveRef.current,
           running: isRunning,
-          timeMs: now,
+          timeMs: wallNowMs,
         });
         latestPerceptionRef.current = perc;
 
@@ -414,9 +609,22 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
               speedLimitMph: zone.speedLimitMph,
               conflictActive: conflictActiveRef.current,
             });
+            const currentDecision = lastSafetyRef.current.approvedDecision;
+            const hasFreshRemoteDecision =
+              (currentDecision.source === 'muse-api' || currentDecision.source === 'gemini-standby') &&
+              Date.now() - currentDecision.timestampMs < 5500;
             const det = computeDeterministicDecision(snap);
+            const urgentLocalOverride =
+              conflictActiveRef.current ||
+              stopControlActive ||
+              det.maneuver === 'REQUEST_STOP' ||
+              det.maneuver === 'REDUCE_SPEED' ||
+              det.maneuver === 'CHANGE_LANE_LEFT';
+            const candidateDecision =
+              hasFreshRemoteDecision && !urgentLocalOverride ? currentDecision : det;
+
             const val = safetyRef.current.validate({
-              decision: det,
+              decision: candidateDecision,
               perception: perc,
               speedLimitMph: zone.speedLimitMph,
               roadMemoryVerified: true,
@@ -437,32 +645,41 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [syncTelemetryState]);
+  }, [activeRoute, ensureEngine, syncTelemetryState]);
 
-  const unlockCarWithPin = useCallback((pin: string): boolean => {
-    if (pin.trim() === '369') {
-      setCarUnlocked(true);
-      telemetryRef.current.recordEvent('SYSTEM', 'Honda Prelude unlocked via 369 access keypad.');
-      syncTelemetryState();
-      return true;
-    }
-    return false;
-  }, [syncTelemetryState]);
+  const unlockCarWithPin = useCallback((_pin: string): boolean => {
+    setCarUnlocked(true);
+    return true;
+  }, []);
 
   const lockCar = useCallback(() => {
-    setCarUnlocked(false);
     setSimStatus('READY');
     setAutonomyState('DISENGAGED');
+    clearedStopIdsRef.current.clear();
+    activeStopHoldRef.current = null;
     vehicleAdapterRef.current.reset();
     setVehicleState({ ...vehicleAdapterRef.current.state });
   }, []);
 
   const lockRouteAddresses = useCallback(
     (origin: string, destination: string) => {
-      setOriginAddress(origin.trim() || SF_DEFAULT_ORIGIN_ADDRESS);
-      setDestinationAddress(destination.trim() || SF_DEFAULT_DESTINATION_ADDRESS);
+      const nextOrigin = origin.trim() || SF_DEFAULT_ORIGIN_ADDRESS;
+      const nextDest = destination.trim() || SF_DEFAULT_DESTINATION_ADDRESS;
+      setOriginAddress(nextOrigin);
+      setDestinationAddress(nextDest);
       setRouteLocked(true);
-      telemetryRef.current.recordEvent('NAVIGATION', `Locked route: ${origin} -> ${destination}`);
+      setSimStatus('READY');
+      setAutonomyState('DISENGAGED');
+      clearedStopIdsRef.current.clear();
+      activeStopHoldRef.current = null;
+      vehicleAdapterRef.current.reset();
+      setVehicleState({ ...vehicleAdapterRef.current.state });
+      setActiveRouteState((prev) => ({
+        ...prev,
+        originAddress: nextOrigin,
+        destinationAddress: nextDest,
+      }));
+      telemetryRef.current.recordEvent('NAVIGATION', `Locked route: ${nextOrigin} -> ${nextDest}`);
       syncTelemetryState();
     },
     [syncTelemetryState]
@@ -472,11 +689,183 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setRouteLocked(false);
   }, []);
 
+  const requestManualMuseDecision = useCallback(
+    async (reason?: string) => {
+      if (museCallInFlightRef.current) return;
+      museCallInFlightRef.current = true;
+      setMuseCalling(true);
+      const started = performance.now();
+      const zone = getCorridorZoneAt('san-francisco', vehicleAdapterRef.current.state.distanceTraveledMeters);
+      const snap = buildCompactSceneSnapshot({
+        vehicle: vehicleAdapterRef.current.state,
+        perception: latestPerceptionRef.current,
+        speedLimitMph: zone.speedLimitMph,
+        conflictActive: conflictActiveRef.current,
+        reason,
+      });
+
+      try {
+        let decision: MuseDecision;
+        let latencyMs = 0;
+        if (offlineModeRef.current) {
+          decision = computeDeterministicDecision(snap);
+          latencyMs = 2;
+          setMuseConnected(false);
+          setDriverPillState('FALLBACK_ACTIVE');
+          if (simStatusRef.current === 'RUNNING') {
+            setAutonomyState('FALLBACK_LOCAL');
+          }
+        } else {
+          const res = await museClientRef.current.decide(adapterMode, snap);
+          decision = res.decision;
+          latencyMs = res.latencyMs;
+          const isLive =
+            res.liveConnected ?? (!res.fallbackUsed && decision.source !== 'deterministic-fallback');
+          setMuseConnected(isLive);
+          if (isLive) {
+            setDriverPillState(
+              decision.source === 'muse-api' ? 'MUSE_CONNECTED' : 'STANDBY_CONNECTED'
+            );
+            if (simStatusRef.current === 'RUNNING') {
+              setAutonomyState('ENGAGED_MUSE');
+            }
+            setLastMuseError(res.metaMuseError ?? null);
+          } else {
+            setDriverPillState(
+              simStatusRef.current === 'RUNNING' ? 'FALLBACK_ACTIVE' : 'DEMO_UNCONNECTED'
+            );
+            if (simStatusRef.current === 'RUNNING') {
+              setAutonomyState('FALLBACK_LOCAL');
+            }
+            setLastMuseError(
+              res.metaMuseError ?? 'Muse API and Standby unavailable; using Edge Supervisor.'
+            );
+          }
+        }
+
+        const validated = safetyRef.current.validate({
+          decision,
+          perception: latestPerceptionRef.current,
+          speedLimitMph: zone.speedLimitMph,
+          roadMemoryVerified: roadMemoryRecord.verified,
+          conflictActive: conflictActiveRef.current,
+        });
+        setLastDecision(validated.approvedDecision);
+        setLastSafetyValidation(validated);
+        setLastDecisionLatencyMs(Math.round(latencyMs || performance.now() - started));
+        telemetryRef.current.recordTrace({
+          provider: decision.source,
+          model: decision.modelUsed,
+          latencyMs: Math.round(latencyMs),
+          maneuver: validated.approvedDecision.maneuver,
+          targetSpeedMph: validated.approvedDecision.targetSpeedMph,
+          ok: decision.source !== 'deterministic-fallback',
+          estimatedCostUsd: decision.source === 'deterministic-fallback' ? 0 : 0.00018,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Muse decision request failed';
+        setLastMuseError(msg);
+        setMuseConnected(false);
+        const fallback = computeDeterministicDecision(snap);
+        setLastDecision(fallback);
+        setDriverPillState(
+          simStatusRef.current === 'RUNNING' ? 'FALLBACK_ACTIVE' : 'DEMO_UNCONNECTED'
+        );
+        if (simStatusRef.current === 'RUNNING') {
+          setAutonomyState('FALLBACK_LOCAL');
+        }
+      } finally {
+        museCallInFlightRef.current = false;
+        setMuseCalling(false);
+        syncTelemetryState();
+        void refreshMuseStatus();
+      }
+    },
+    [adapterMode, refreshMuseStatus, roadMemoryRecord.verified, syncTelemetryState]
+  );
+
+  const probeMuseApi = useCallback(
+    async (overrideAdapter?: MuseAdapterMode): Promise<MuseProbeResult> => {
+      if (museProbeInFlightRef.current && lastMuseProbeRef.current) {
+        return lastMuseProbeRef.current;
+      }
+      museProbeInFlightRef.current = true;
+      setMuseProbing(true);
+      setDriverPillState((prev) =>
+        prev === 'MUSE_CONNECTED' || prev === 'STANDBY_CONNECTED' ? prev : 'CONNECTING'
+      );
+      try {
+        const result = await museClientRef.current.probe(overrideAdapter ?? adapterMode);
+        setLastMuseProbe(result);
+        setMuseConnected(result.ok);
+        if (result.ok) {
+          setDriverPillState(
+            result.provider === 'meta-muse' ? 'MUSE_CONNECTED' : 'STANDBY_CONNECTED'
+          );
+          setLastMuseError(result.metaMuseError ?? null);
+        } else {
+          setDriverPillState(
+            simStatusRef.current === 'RUNNING' ? 'FALLBACK_ACTIVE' : 'DEMO_UNCONNECTED'
+          );
+          setLastMuseError(result.error ?? 'Probe failed');
+        }
+        await refreshMuseStatus();
+        return result;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Muse probe request failed';
+        const failResult: MuseProbeResult = {
+          ok: false,
+          provider: 'edge-supervisor',
+          modelUsed: 'edge-supervisor-v1',
+          latencyMs: 0,
+          error: msg,
+        };
+        setLastMuseProbe(failResult);
+        setMuseConnected(false);
+        setDriverPillState(
+          simStatusRef.current === 'RUNNING' ? 'FALLBACK_ACTIVE' : 'DEMO_UNCONNECTED'
+        );
+        setLastMuseError(msg);
+        return failResult;
+      } finally {
+        museProbeInFlightRef.current = false;
+        setMuseProbing(false);
+      }
+    },
+    [adapterMode, refreshMuseStatus]
+  );
+
+  // Automatic Muse gateway handshake on initial load + clean engine lifecycle
+  useEffect(() => {
+    if (!bootProbedRef.current) {
+      bootProbedRef.current = true;
+      void refreshMuseStatus();
+      if (!offlineModeRef.current) {
+        void probeMuseApi();
+      }
+    }
+  }, [probeMuseApi, refreshMuseStatus]);
+
+  useEffect(() => {
+    ensureEngine();
+    return () => {
+      engineRef.current?.dispose();
+    };
+  }, [ensureEngine]);
+
+  useEffect(() => {
+    if (simStatus !== 'RUNNING' || offlineMode) return;
+    const intervalId = window.setInterval(() => {
+      void requestManualMuseDecision('Periodic driving loop');
+    }, 5000);
+    return () => window.clearInterval(intervalId);
+  }, [offlineMode, requestManualMuseDecision, simStatus]);
+
   const startSimulation = useCallback(() => {
     setSimStatus('RUNNING');
     setAutonomyState(museConnected && !offlineMode ? 'ENGAGED_MUSE' : 'FALLBACK_LOCAL');
     if (driverPillState === 'DEMO_UNCONNECTED') {
-      setDriverPillState('FALLBACK_ACTIVE');
+      setDriverPillState(offlineMode ? 'FALLBACK_ACTIVE' : 'CONNECTING');
     }
     const zone = getCorridorZoneAt('san-francisco', vehicleAdapterRef.current.state.distanceTraveledMeters);
     const snap = buildCompactSceneSnapshot({
@@ -497,7 +886,18 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setLastSafetyValidation(val);
     telemetryRef.current.recordEvent('AUTONOMY', 'Drive simulation started.');
     syncTelemetryState();
-  }, [conflictActive, driverPillState, museConnected, offlineMode, roadMemoryRecord.verified, syncTelemetryState]);
+    if (!offlineMode) {
+      void requestManualMuseDecision('Drive started');
+    }
+  }, [
+    conflictActive,
+    driverPillState,
+    museConnected,
+    offlineMode,
+    requestManualMuseDecision,
+    roadMemoryRecord.verified,
+    syncTelemetryState,
+  ]);
 
   const pauseSimulation = useCallback(() => {
     setSimStatus('PAUSED');
@@ -509,7 +909,10 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setSimStatus('RUNNING');
     telemetryRef.current.recordEvent('AUTONOMY', 'Drive simulation resumed.');
     syncTelemetryState();
-  }, [syncTelemetryState]);
+    if (!offlineMode) {
+      void requestManualMuseDecision('Drive resumed');
+    }
+  }, [offlineMode, requestManualMuseDecision, syncTelemetryState]);
 
   const disengageAutonomy = useCallback(() => {
     setAutonomyState('DISENGAGED');
@@ -519,12 +922,17 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const engageMuseAutonomy = useCallback(() => {
     setAutonomyState(museConnected && !offlineMode ? 'ENGAGED_MUSE' : 'FALLBACK_LOCAL');
     setSimStatus('RUNNING');
-  }, [museConnected, offlineMode]);
+    if (!offlineMode) {
+      void requestManualMuseDecision('Autonomy engaged');
+    }
+  }, [museConnected, offlineMode, requestManualMuseDecision]);
 
   const stopSimulation = useCallback(() => {
     setSimStatus('READY');
     setAutonomyState('DISENGAGED');
     setConflictActive(false);
+    clearedStopIdsRef.current.clear();
+    activeStopHoldRef.current = null;
     vehicleAdapterRef.current.reset();
     setVehicleState({ ...vehicleAdapterRef.current.state });
     setLastDecision(INITIAL_DECISION);
@@ -536,11 +944,61 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setAutonomyState('DISENGAGED');
   }, []);
 
+  const jumpToStage = useCallback(
+    (stageCode: string) => {
+      const stage = SF_CORRIDOR_STAGES.find((s) => s.code === stageCode);
+      if (!stage) return;
+
+      const route = activeRouteRef.current;
+      if (!route) return;
+
+      const scale = route.totalDistanceMeters / Math.max(1, 4990);
+      const targetMeters = Math.min(
+        route.totalDistanceMeters,
+        Math.max(0, stage.zMeters * scale)
+      );
+
+      // Clear prior stop signs so stopped state stays crisp for the chosen intersection
+      clearedStopIdsRef.current.clear();
+      for (const ctrl of route.controls) {
+        if (ctrl.kind === 'STOP_SIGN' && ctrl.zMeters < targetMeters - 4) {
+          clearedStopIdsRef.current.add(ctrl.id);
+        }
+      }
+      activeStopHoldRef.current = null;
+
+      const laneOffset = stage.code === 'UX-012' ? -3.6 : 0;
+      vehicleAdapterRef.current.jumpToDistance(targetMeters, stage.targetSpeedMph, laneOffset);
+      setVehicleState({ ...vehicleAdapterRef.current.state });
+
+      if (stage.code === 'UX-001') {
+        setSimStatus('READY');
+        setAutonomyState('DISENGAGED');
+        setConflictActive(false);
+      } else if (stage.code === 'UX-019') {
+        setSimStatus('FINISHED');
+        setAutonomyState('DISENGAGED');
+        setConflictActive(false);
+      } else {
+        setConflictActive(stage.code === 'UX-012');
+        setSimStatus('RUNNING');
+        setAutonomyState(museConnected && !offlineModeRef.current ? 'ENGAGED_MUSE' : 'FALLBACK_LOCAL');
+      }
+
+      telemetryRef.current.recordEvent('NAVIGATION', `Jumped to ${stage.code} · ${stage.title} (${stage.intersection}).`);
+      syncTelemetryState();
+    },
+    [museConnected, syncTelemetryState]
+  );
+
   const triggerConflictNow = useCallback(() => {
     setConflictActive(true);
     telemetryRef.current.recordEvent('HAZARD', 'Injected SF Market & Embarcadero lane work-zone hazard.');
     syncTelemetryState();
-  }, [syncTelemetryState]);
+    if (simStatusRef.current === 'RUNNING' && !offlineModeRef.current) {
+      void requestManualMuseDecision('Work-zone hazard injected');
+    }
+  }, [requestManualMuseDecision, syncTelemetryState]);
 
   const clearConflictNow = useCallback(() => {
     setConflictActive(false);
@@ -578,85 +1036,6 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     vehicleAdapterRef.current.setDriveMode(mode);
     setVehicleState({ ...vehicleAdapterRef.current.state });
   }, []);
-
-  const requestManualMuseDecision = useCallback(
-    async (reason?: string) => {
-      setMuseCalling(true);
-      const started = performance.now();
-      const zone = getCorridorZoneAt('san-francisco', vehicleAdapterRef.current.state.distanceTraveledMeters);
-      const snap = buildCompactSceneSnapshot({
-        vehicle: vehicleAdapterRef.current.state,
-        perception: latestPerceptionRef.current,
-        speedLimitMph: zone.speedLimitMph,
-        conflictActive,
-        reason,
-      });
-
-      try {
-        let decision: MuseDecision;
-        let latencyMs = 0;
-        if (offlineMode) {
-          decision = computeDeterministicDecision(snap);
-          latencyMs = 2;
-        } else {
-          const res = await museClientRef.current.decide(adapterMode, snap);
-          decision = res.decision;
-          latencyMs = res.latencyMs;
-          setMuseConnected(!res.fallbackUsed);
-          setDriverPillState(res.fallbackUsed ? 'FALLBACK_ACTIVE' : 'MUSE_CONNECTED');
-        }
-
-        const validated = safetyRef.current.validate({
-          decision,
-          perception: latestPerceptionRef.current,
-          speedLimitMph: zone.speedLimitMph,
-          roadMemoryVerified: roadMemoryRecord.verified,
-          conflictActive,
-        });
-        setLastDecision(validated.approvedDecision);
-        setLastSafetyValidation(validated);
-        setLastDecisionLatencyMs(Math.round(latencyMs || performance.now() - started));
-        setLastMuseError(null);
-        telemetryRef.current.recordTrace({
-          provider: decision.source,
-          model: decision.modelUsed,
-          latencyMs: Math.round(latencyMs),
-          maneuver: validated.approvedDecision.maneuver,
-          targetSpeedMph: validated.approvedDecision.targetSpeedMph,
-          ok: true,
-          estimatedCostUsd: 0.00018,
-        });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Muse decision request failed';
-        setLastMuseError(msg);
-        const fallback = computeDeterministicDecision(snap);
-        setLastDecision(fallback);
-        setDriverPillState('FALLBACK_ACTIVE');
-      } finally {
-        setMuseCalling(false);
-        syncTelemetryState();
-      }
-    },
-    [adapterMode, conflictActive, offlineMode, roadMemoryRecord.verified, syncTelemetryState]
-  );
-
-  const probeMuseApi = useCallback(
-    async (overrideAdapter?: MuseAdapterMode): Promise<MuseProbeResult> => {
-      setMuseProbing(true);
-      try {
-        const result = await museClientRef.current.probe(overrideAdapter ?? adapterMode);
-        setLastMuseProbe(result);
-        setMuseConnected(result.ok);
-        setDriverPillState(result.ok ? 'MUSE_CONNECTED' : 'FALLBACK_ACTIVE');
-        setLastMuseError(result.ok ? null : result.error ?? 'Probe failed');
-        await refreshMuseStatus();
-        return result;
-      } finally {
-        setMuseProbing(false);
-      }
-    },
-    [adapterMode, refreshMuseStatus]
-  );
 
   const runMuseStressTest = useCallback(
     async (allowFailover = true): Promise<MuseStressTestResult> => {
@@ -698,22 +1077,40 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     syncTelemetryState();
   }, [syncTelemetryState]);
 
-  const attachViewport = useCallback((el: HTMLElement | null, mode: ViewportCameraMode) => {
-    engineRef.current?.attachViewport(el, mode);
-  }, []);
+  const attachViewport = useCallback(
+    (el: HTMLElement | null, mode: ViewportCameraMode) => {
+      attachedViewportRef.current = { el, mode };
+      ensureEngine()?.attachViewport(el, mode);
+    },
+    [ensureEngine]
+  );
 
-  const updateViewportMode = useCallback((mode: ViewportCameraMode) => {
-    engineRef.current?.updateViewportMode(mode);
-  }, []);
+  const updateViewportMode = useCallback(
+    (mode: ViewportCameraMode) => {
+      attachedViewportRef.current.mode = mode;
+      ensureEngine()?.updateViewportMode(mode);
+    },
+    [ensureEngine]
+  );
 
   const scenarioDef = engineRef.current?.getScenarioDefinition() ?? getCorridorZoneAt('san-francisco', 0) as never;
   const currentCorridorZone = getCorridorZoneAt(scenarioId, vehicleState.distanceTraveledMeters);
+  const activeStage = getCorridorStageAt(vehicleState.distanceTraveledMeters);
   const driverPillText =
     driverPillState === 'MUSE_CONNECTED'
-      ? 'MUSE CONNECTED'
-      : driverPillState === 'FALLBACK_ACTIVE'
-        ? 'LOCAL SUPERVISOR'
-        : 'PRELUDE READY';
+      ? 'MUSE EMBER · CONNECTED'
+      : driverPillState === 'STANDBY_CONNECTED'
+        ? 'MUSE STANDBY · CONNECTED'
+        : driverPillState === 'CONNECTING'
+          ? 'CONNECTING TO MUSE…'
+          : driverPillState === 'FALLBACK_ACTIVE'
+            ? 'EDGE SUPERVISOR (FALLBACK)'
+            : 'DEMO DRIVER — Muse not connected yet';
+
+  const currentRouteSample = sampleRouteAtDistance(
+    activeRoute,
+    vehicleState.distanceTraveledMeters
+  );
 
   const activeBlockchainMarker =
     blockchainMarkers.find((m) => vehicleState.distanceTraveledMeters < m.zMeters) ??
@@ -736,6 +1133,8 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         scenarioId,
         scenarioDef: engineRef.current?.getScenarioDefinition() ?? scenarioDef,
         currentCorridorZone,
+        activeStage,
+        jumpToStage,
         simStatus,
         autonomyState,
         selectScenario: setScenarioId,
@@ -764,6 +1163,9 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         driverPillText,
         liveRouteMeta,
         setLiveRouteMeta,
+        activeRoute,
+        setActiveRouteGeometry,
+        currentRouteSample,
         totalRouteMeters: totalRouteMetersRef.current,
         museCalling,
         museProbing,

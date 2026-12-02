@@ -57,6 +57,21 @@ export class HondaPreludeVehicleAdapter {
     };
   }
 
+  public jumpToDistance(meters: number, speedMph = 0, laneOffsetMeters = 0): void {
+    const clampedM = Math.max(0, meters);
+    this.state = {
+      ...this.state,
+      distanceTraveledMeters: clampedM,
+      distanceTraveledMiles: clampedM / 1609.344,
+      speedMph: Math.max(0, speedMph),
+      targetSpeedMph: Math.max(0, speedMph),
+      gear: clampedM > 0 || speedMph > 0 ? 'D' : 'P',
+      laneOffsetMeters,
+      steerAngleRad: 0,
+      braking: false,
+    };
+  }
+
   public step(params: {
     dtSec: number;
     running: boolean;

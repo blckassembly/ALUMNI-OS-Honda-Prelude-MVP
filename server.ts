@@ -8,7 +8,7 @@ import express, { type Request, type Response } from 'express';
 import { GoogleGenAI, Modality, Type, type LiveServerMessage } from '@google/genai';
 import { WebSocketServer, WebSocket } from 'ws';
 
-dotenv.config();
+dotenv.config({ override: true });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -120,21 +120,46 @@ function isRestrictedHost(hostname: string): boolean {
   return false;
 }
 
+function sanitizeConfiguredModelId(rawModel: string | undefined): {
+  model: string;
+  warning: string | null;
+} {
+  const trimmed = (rawModel ?? '').trim();
+  if (!trimmed) {
+    return { model: DEFAULT_MUSE_MODEL, warning: null };
+  }
+  if (
+    trimmed.startsWith('/') ||
+    trimmed.includes('://') ||
+    trimmed.includes('/api/') ||
+    /\s/.test(trimmed)
+  ) {
+    return {
+      model: DEFAULT_MUSE_MODEL,
+      warning: `Ignored invalid MODEL_ID "${trimmed}"; using ${DEFAULT_MUSE_MODEL}.`,
+    };
+  }
+  return { model: trimmed, warning: null };
+}
+
 function getMuseConfig(): {
   configured: boolean;
   endpoint: string | null;
   host: string | null;
   apiKey: string | null;
   model: string;
+  configWarning: string | null;
 } {
   const rawBase = (process.env.MODEL_BASE_URL ?? process.env.MUSE_API_URL ?? DEFAULT_MUSE_BASE_URL).trim();
   const apiKey = (process.env.MODEL_API_KEY ?? process.env.MUSE_API_KEY ?? '').trim();
-  const model = (process.env.MODEL_ID ?? process.env.MUSE_API_MODEL ?? DEFAULT_MUSE_MODEL).trim() || DEFAULT_MUSE_MODEL;
+  const { model, warning: configWarning } = sanitizeConfiguredModelId(
+    process.env.MODEL_ID ?? process.env.MUSE_API_MODEL
+  );
 
   try {
     const parsed = new URL(rawBase);
     if (parsed.protocol !== 'https:' || isRestrictedHost(parsed.hostname)) {
-      return { configured: false, endpoint: null, host: parsed.hostname, apiKey: null, model };
+      return { configured: false, endpoint: null, host: parsed.hostname, apiKey: null, model, configWarning };
     }
     const cleanPath = parsed.pathname.replace(/\/+$/, '');
     parsed.pathname = cleanPath.endsWith('/chat/completions')
@@ -147,9 +172,19 @@ function getMuseConfig(): {
       host: parsed.hostname,
       apiKey: hasKey ? apiKey : null,
       model,
+      configWarning,
     };
   } catch {
-    return { configured: false, endpoint: null, host: null, apiKey: null, model };
+    return { configured: false, endpoint: null, host: null, apiKey: null, model, configWarning };
+  }
+}
+
+async function readSafeUpstreamError(upstream: globalThis.Response): Promise<string> {
+  try {
+    const text = (await upstream.text()).trim().replace(/\s+/g, ' ');
+    return text ? `HTTP ${upstream.status}: ${text.slice(0, 180)}` : `HTTP ${upstream.status}`;
+  } catch {
+    return `HTTP ${upstream.status}`;
   }
 }
 
@@ -188,65 +223,92 @@ function computeEdgeFallback(snapshot: Record<string, unknown>) {
   };
 }
 
+function isTransientGeminiError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
+}
+
 async function runGeminiStandbyDecision(snapshot: Record<string, unknown>) {
   const ai = getGeminiClient();
   if (!ai) {
+    redundantNodes.NODE_B_GEMINI_STANDBY.status = 'UNCONFIGURED';
+    redundantNodes.NODE_B_GEMINI_STANDBY.lastError = 'GEMINI_API_KEY is not configured';
     throw new Error('GEMINI_API_KEY is not configured');
   }
   const started = Date.now();
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
-    contents: `Evaluate San Francisco autonomous driving telemetry and choose the safest maneuver: ${JSON.stringify(snapshot)}`,
-    config: {
-      systemInstruction:
-        'You are the ALUMNI OS driving supervisor inside a Honda Prelude. Never exceed speedLimitMph and always stop at RED/YELLOW lights.',
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          maneuver: {
-            type: Type.STRING,
-            enum: [
-              'CONTINUE_IN_LANE',
-              'REDUCE_SPEED',
-              'CHANGE_LANE_LEFT',
-              'CHANGE_LANE_RIGHT',
-              'YIELD',
-              'TURN_WHEN_PERMITTED',
-              'REQUEST_STOP',
-            ],
+  const candidateModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
+  let lastErr: unknown = null;
+
+  for (const modelName of candidateModels) {
+    try {
+      const response = await ai.models.generateContent({
+        model: modelName,
+        contents: `Evaluate San Francisco autonomous driving telemetry and choose the safest maneuver: ${JSON.stringify(snapshot)}`,
+        config: {
+          abortSignal: AbortSignal.timeout(2800),
+          systemInstruction:
+            'You are the ALUMNI OS driving supervisor inside a Honda Prelude. Never exceed speedLimitMph and always stop at RED/YELLOW lights.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              maneuver: {
+                type: Type.STRING,
+                enum: [
+                  'CONTINUE_IN_LANE',
+                  'REDUCE_SPEED',
+                  'CHANGE_LANE_LEFT',
+                  'CHANGE_LANE_RIGHT',
+                  'YIELD',
+                  'TURN_WHEN_PERMITTED',
+                  'REQUEST_STOP',
+                ],
+              },
+              targetSpeedMph: { type: Type.NUMBER },
+              rationale: { type: Type.STRING },
+            },
+            required: ['maneuver', 'targetSpeedMph', 'rationale'],
           },
-          targetSpeedMph: { type: Type.NUMBER },
-          rationale: { type: Type.STRING },
         },
-        required: ['maneuver', 'targetSpeedMph', 'rationale'],
-      },
-    },
-  });
+      });
 
-  const parsed = JSON.parse((response.text ?? '{}').trim()) as {
-    maneuver?: AllowedManeuver;
-    targetSpeedMph?: number;
-    rationale?: string;
-  };
-  const latencyMs = Date.now() - started;
-  redundantNodes.NODE_B_GEMINI_STANDBY.status = 'ONLINE';
-  redundantNodes.NODE_B_GEMINI_STANDBY.lastLatencyMs = latencyMs;
-  redundantNodes.NODE_B_GEMINI_STANDBY.successCount += 1;
-  redundantNodes.NODE_B_GEMINI_STANDBY.lastError = null;
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+        maneuver?: AllowedManeuver;
+        targetSpeedMph?: number;
+        rationale?: string;
+      };
+      const latencyMs = Date.now() - started;
+      redundantNodes.NODE_B_GEMINI_STANDBY.status = 'ONLINE';
+      redundantNodes.NODE_B_GEMINI_STANDBY.lastLatencyMs = latencyMs;
+      redundantNodes.NODE_B_GEMINI_STANDBY.successCount += 1;
+      redundantNodes.NODE_B_GEMINI_STANDBY.lastError = null;
 
-  return {
-    decision: {
-      maneuver: parsed.maneuver ?? 'CONTINUE_IN_LANE',
-      targetSpeedMph: Number(parsed.targetSpeedMph ?? snapshot.speedLimitMph ?? 25),
-      confidence: 0.94,
-      rationale: parsed.rationale ?? 'Gemini 4 Hydrogen verified corridor action.',
-      timestampMs: Date.now(),
-      source: 'gemini-standby' as const,
-      modelUsed: 'gemini-4-hydrogen',
-    },
-    latencyMs,
-  };
+      return {
+        decision: {
+          maneuver: parsed.maneuver ?? 'CONTINUE_IN_LANE',
+          targetSpeedMph: Number(parsed.targetSpeedMph ?? snapshot.speedLimitMph ?? 25),
+          confidence: 0.94,
+          rationale: parsed.rationale ?? `${modelName} verified corridor action.`,
+          timestampMs: Date.now(),
+          source: 'gemini-standby' as const,
+          modelUsed: modelName,
+        },
+        latencyMs,
+      };
+    } catch (err) {
+      lastErr = err;
+      if (!isTransientGeminiError(err) && !(err instanceof Error && err.name === 'TimeoutError')) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+
+  redundantNodes.NODE_B_GEMINI_STANDBY.status = 'DEGRADED';
+  redundantNodes.NODE_B_GEMINI_STANDBY.errorCount += 1;
+  redundantNodes.NODE_B_GEMINI_STANDBY.lastError =
+    lastErr instanceof Error ? lastErr.message.slice(0, 220) : 'Gemini standby error';
+  throw lastErr instanceof Error ? lastErr : new Error('Gemini standby error');
 }
 
 async function startServer() {
@@ -262,11 +324,17 @@ async function startServer() {
     if (!geminiConfigured) {
       redundantNodes.NODE_B_GEMINI_STANDBY.status = 'UNCONFIGURED';
     }
+    const liveVerified =
+      redundantNodes.NODE_A_MUSE_PRIMARY.status === 'ONLINE' ||
+      redundantNodes.NODE_B_GEMINI_STANDBY.status === 'ONLINE';
     res.json({
       configured: cfg.configured || geminiConfigured,
+      metaMuseConfigured: cfg.configured,
       geminiConfigured,
+      liveVerified,
       model: cfg.model,
       host: cfg.host,
+      configWarning: cfg.configWarning,
       nodes: Object.values(redundantNodes),
       totalFailovers,
     });
@@ -276,6 +344,7 @@ async function startServer() {
     const adapter = String(req.body?.adapter ?? 'muse-ember-api');
     const cfg = getMuseConfig();
     const started = Date.now();
+    let metaMuseError: string | null = null;
 
     if (adapter !== 'muse-ember-hydrogen' && cfg.configured && cfg.endpoint && cfg.apiKey) {
       try {
@@ -287,38 +356,53 @@ async function startServer() {
           },
           body: JSON.stringify({
             model: cfg.model,
-            max_tokens: 60,
+            max_tokens: 700,
             messages: [
               { role: 'system', content: 'Respond with JSON {"maneuver":"CONTINUE_IN_LANE","targetSpeedMph":25}' },
               { role: 'user', content: 'Probe Market St 25 MPH corridor' },
             ],
           }),
-          signal: AbortSignal.timeout(5000),
+          signal: AbortSignal.timeout(6500),
         });
         const latencyMs = Date.now() - started;
         if (upstream.ok) {
-          redundantNodes.NODE_A_MUSE_PRIMARY.status = 'ONLINE';
-          redundantNodes.NODE_A_MUSE_PRIMARY.lastLatencyMs = latencyMs;
-          redundantNodes.NODE_A_MUSE_PRIMARY.successCount += 1;
-          res.json({
-            ok: true,
-            provider: 'meta-muse',
-            modelUsed: cfg.model,
-            latencyMs,
-            maneuver: 'CONTINUE_IN_LANE',
-            targetSpeedMph: 25,
-          });
-          return;
+          const body = (await upstream.json()) as {
+            choices?: Array<{ message?: { content?: string | null } }>;
+          };
+          const rawContent = (body.choices?.[0]?.message?.content ?? '').trim();
+          if (rawContent) {
+            redundantNodes.NODE_A_MUSE_PRIMARY.status = 'ONLINE';
+            redundantNodes.NODE_A_MUSE_PRIMARY.lastLatencyMs = latencyMs;
+            redundantNodes.NODE_A_MUSE_PRIMARY.successCount += 1;
+            redundantNodes.NODE_A_MUSE_PRIMARY.lastError = null;
+            res.json({
+              ok: true,
+              provider: 'meta-muse',
+              modelUsed: cfg.model,
+              latencyMs,
+              maneuver: 'CONTINUE_IN_LANE',
+              targetSpeedMph: 25,
+            });
+            return;
+          }
+          metaMuseError = 'Muse response content truncated before JSON output';
+          redundantNodes.NODE_A_MUSE_PRIMARY.status = 'DEGRADED';
+          redundantNodes.NODE_A_MUSE_PRIMARY.errorCount += 1;
+          redundantNodes.NODE_A_MUSE_PRIMARY.lastError = metaMuseError;
+        } else {
+          metaMuseError = await readSafeUpstreamError(upstream);
+          redundantNodes.NODE_A_MUSE_PRIMARY.status = 'DEGRADED';
+          redundantNodes.NODE_A_MUSE_PRIMARY.errorCount += 1;
+          redundantNodes.NODE_A_MUSE_PRIMARY.lastError = metaMuseError;
         }
-        redundantNodes.NODE_A_MUSE_PRIMARY.status = 'DEGRADED';
-        redundantNodes.NODE_A_MUSE_PRIMARY.errorCount += 1;
-        redundantNodes.NODE_A_MUSE_PRIMARY.lastError = `HTTP ${upstream.status}`;
       } catch (err) {
+        metaMuseError = err instanceof Error ? err.message : 'Muse upstream error';
         redundantNodes.NODE_A_MUSE_PRIMARY.status = 'DEGRADED';
         redundantNodes.NODE_A_MUSE_PRIMARY.errorCount += 1;
-        redundantNodes.NODE_A_MUSE_PRIMARY.lastError =
-          err instanceof Error ? err.message : 'Muse upstream error';
+        redundantNodes.NODE_A_MUSE_PRIMARY.lastError = metaMuseError;
       }
+    } else if (!cfg.configured) {
+      metaMuseError = 'MODEL_API_KEY is not configured on the server.';
     }
 
     try {
@@ -330,14 +414,17 @@ async function startServer() {
         latencyMs: standby.latencyMs,
         maneuver: standby.decision.maneuver,
         targetSpeedMph: standby.decision.targetSpeedMph,
+        metaMuseError,
       });
     } catch (err) {
+      const geminiError = err instanceof Error ? err.message : 'No external Muse or Gemini key configured.';
       res.json({
         ok: false,
         provider: 'edge-supervisor',
         modelUsed: 'edge-supervisor-v1',
         latencyMs: Date.now() - started,
-        error: err instanceof Error ? err.message : 'No external Muse or Gemini key configured.',
+        error: metaMuseError ? `Meta Muse (${metaMuseError}); Standby (${geminiError})` : geminiError,
+        metaMuseError,
       });
     }
   });
@@ -347,6 +434,7 @@ async function startServer() {
     const snapshot = (req.body?.snapshot ?? {}) as Record<string, unknown>;
     const cfg = getMuseConfig();
     const started = Date.now();
+    let metaMuseError: string | null = null;
 
     if (adapter !== 'muse-ember-hydrogen' && cfg.configured && cfg.endpoint && cfg.apiKey) {
       try {
@@ -359,7 +447,7 @@ async function startServer() {
           body: JSON.stringify({
             model: cfg.model,
             temperature: 0.1,
-            max_tokens: 140,
+            max_tokens: 900,
             messages: [
               {
                 role: 'system',
@@ -369,39 +457,55 @@ async function startServer() {
               { role: 'user', content: JSON.stringify(snapshot) },
             ],
           }),
-          signal: AbortSignal.timeout(4500),
+          signal: AbortSignal.timeout(6500),
         });
         const latencyMs = Date.now() - started;
         if (upstream.ok) {
           const body = (await upstream.json()) as {
-            choices?: Array<{ message?: { content?: string } }>;
+            choices?: Array<{ message?: { content?: string | null } }>;
           };
-          const content = body.choices?.[0]?.message?.content ?? '{}';
+          const content = body.choices?.[0]?.message?.content ?? '';
           const match = /\{[\s\S]*\}/.exec(content);
-          const parsed = match ? (JSON.parse(match[0]) as Record<string, unknown>) : {};
-          redundantNodes.NODE_A_MUSE_PRIMARY.status = 'ONLINE';
-          redundantNodes.NODE_A_MUSE_PRIMARY.lastLatencyMs = latencyMs;
-          redundantNodes.NODE_A_MUSE_PRIMARY.successCount += 1;
-          res.json({
-            decision: {
-              maneuver: (parsed.maneuver as AllowedManeuver) || 'CONTINUE_IN_LANE',
-              targetSpeedMph: Number(parsed.targetSpeedMph ?? snapshot.speedLimitMph ?? 25),
-              confidence: 0.95,
-              rationale: String(parsed.rationale ?? 'Meta Muse decision verified.'),
-              timestampMs: Date.now(),
-              source: 'muse-api',
-              modelUsed: cfg.model,
-            },
-            latencyMs,
-            fallbackUsed: false,
-          });
-          return;
+          const parsed = match ? (JSON.parse(match[0]) as Record<string, unknown>) : null;
+          if (parsed && typeof parsed.maneuver === 'string') {
+            redundantNodes.NODE_A_MUSE_PRIMARY.status = 'ONLINE';
+            redundantNodes.NODE_A_MUSE_PRIMARY.lastLatencyMs = latencyMs;
+            redundantNodes.NODE_A_MUSE_PRIMARY.successCount += 1;
+            redundantNodes.NODE_A_MUSE_PRIMARY.lastError = null;
+            res.json({
+              decision: {
+                maneuver: parsed.maneuver as AllowedManeuver,
+                targetSpeedMph: Number(parsed.targetSpeedMph ?? snapshot.speedLimitMph ?? 25),
+                confidence: 0.95,
+                rationale: String(parsed.rationale ?? 'Meta Muse decision verified.'),
+                timestampMs: Date.now(),
+                source: 'muse-api',
+                modelUsed: cfg.model,
+              },
+              latencyMs,
+              fallbackUsed: false,
+              liveConnected: true,
+            });
+            return;
+          }
+          metaMuseError = 'Muse response missing maneuver JSON';
+          totalFailovers += 1;
+          redundantNodes.NODE_A_MUSE_PRIMARY.status = 'DEGRADED';
+          redundantNodes.NODE_A_MUSE_PRIMARY.errorCount += 1;
+          redundantNodes.NODE_A_MUSE_PRIMARY.lastError = metaMuseError;
+        } else {
+          metaMuseError = await readSafeUpstreamError(upstream);
+          totalFailovers += 1;
+          redundantNodes.NODE_A_MUSE_PRIMARY.status = 'DEGRADED';
+          redundantNodes.NODE_A_MUSE_PRIMARY.errorCount += 1;
+          redundantNodes.NODE_A_MUSE_PRIMARY.lastError = metaMuseError;
         }
       } catch (err) {
+        metaMuseError = err instanceof Error ? err.message : 'Muse fetch failed';
         totalFailovers += 1;
+        redundantNodes.NODE_A_MUSE_PRIMARY.status = 'DEGRADED';
         redundantNodes.NODE_A_MUSE_PRIMARY.errorCount += 1;
-        redundantNodes.NODE_A_MUSE_PRIMARY.lastError =
-          err instanceof Error ? err.message : 'Muse fetch failed';
+        redundantNodes.NODE_A_MUSE_PRIMARY.lastError = metaMuseError;
       }
     }
 
@@ -410,7 +514,10 @@ async function startServer() {
       res.json({
         decision: standby.decision,
         latencyMs: standby.latencyMs,
-        fallbackUsed: adapter !== 'muse-ember-hydrogen',
+        fallbackUsed: false,
+        liveConnected: true,
+        standbyFailover: adapter !== 'muse-ember-hydrogen',
+        metaMuseError,
       });
       return;
     } catch {
@@ -422,6 +529,8 @@ async function startServer() {
       decision: edge,
       latencyMs: Date.now() - started,
       fallbackUsed: true,
+      liveConnected: false,
+      metaMuseError,
     });
   });
 

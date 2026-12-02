@@ -1,0 +1,27 @@
+ALUMNI OS(TM) — MUSE DRIVE: KEY STREET KEY
+Route: 1455 Market St, San Francisco, CA 94103 -> 505 Beach St, San Francisco, CA 94133
+Corridor: Market St -> Van Ness Ave -> Bay St -> Leavenworth St -> Beach St (3.1 mi)
+Format: 16:9 Low-Fidelity Automotive UX/UI Wireframes (60% Perception / 40% Google Maps)
+
+FILES INCLUDED (21 SEQUENTIAL SCREENS):
+  - UX-001_Trip_Initialization_1455_Market_St.jpg
+  - UX-002_Urban_Departure_Market_and_Van_Ness.jpg
+  - UX-003_Red_Light_Recognition_Van_Ness_and_Hayes.jpg
+  - UX-004_Green_Light_Release_Van_Ness_and_Hayes.jpg
+  - UX-005_Pedestrian_Recognition_Van_Ness_and_Grove.jpg
+  - UX-006_Speed_Limit_Compliance_Opera_Plaza_to_Turk.jpg
+  - UX-007_Lane_Transition_Van_Ness_and_Geary.jpg
+  - UX-008_Commercial_Corridor_Van_Ness_and_Sutter.jpg
+  - UX-009_Transit_Awareness_Van_Ness_and_California.jpg
+  - UX-010_Stop_And_Go_Traffic_Van_Ness_and_Broadway.jpg
+  - UX-011_Complex_Signalized_Intersection_Van_Ness_and_Lombard.jpg
+  - UX-012_Randomized_Construction_Zone_Lombard_to_Bay.jpg
+  - UX-013_Right_Turn_Execution_Van_Ness_and_Bay.jpg
+  - UX-014A_Waterfront_Transition_Bay_and_Polk.jpg
+  - UX-014B_Waterfront_Transition_Bay_and_Larkin.jpg
+  - UX-014C_Waterfront_Transition_Bay_and_Hyde.jpg
+  - UX-015_Waterfront_Signal_Recognition_Bay_and_Leavenworth.jpg
+  - UX-016_North_Point_Street_Crossing_Leavenworth_and_North_Point.jpg
+  - UX-017_All_Way_Stop_Leavenworth_and_Beach.jpg
+  - UX-018_Destination_Approach_Beach_St_Fishermans_Wharf.jpg
+  - UX-019_Arrival_505_Beach_St.jpg

@@ -12,6 +12,19 @@ import {
   SubCard,
 } from '../design-system';
 
+function formatGatewayNotice(raw: string): string {
+  if (raw.includes('billing_not_configured')) {
+    return 'Meta Muse API rejected your MODEL_API_KEY with HTTP 402 (billing_not_configured) — billing must be enabled on your Meta AI account/team. Hot standby or Edge Supervisor is handling driving decisions.';
+  }
+  if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429')) {
+    return 'Cloud AI quota limit reached (HTTP 429 RESOURCE_EXHAUSTED). Edge Supervisor is active until quota resets or billing is updated.';
+  }
+  if (raw.includes('503') || raw.includes('UNAVAILABLE')) {
+    return 'Cloud AI standby is temporarily overloaded (HTTP 503 UNAVAILABLE). Edge Supervisor is active and will retry automatically.';
+  }
+  return raw;
+}
+
 export const Screen12Connectivity: React.FC = () => {
   const {
     adapterMode,
@@ -37,8 +50,8 @@ export const Screen12Connectivity: React.FC = () => {
           <PanelHeader
             title="12 · MUSE EMBER GATEWAY & CONNECTIVITY"
             right={
-              <StatusLabel tone={offlineMode ? 'caution' : museConnected ? 'nominal' : 'muted'} boxed>
-                {offlineMode ? 'OFFLINE EDGE' : museConnected ? 'GATEWAY ONLINE' : 'STANDBY'}
+              <StatusLabel tone={offlineMode ? 'caution' : museConnected ? 'nominal' : 'caution'} boxed>
+                {offlineMode ? 'OFFLINE EDGE' : museConnected ? 'GATEWAY ONLINE' : 'EDGE FALLBACK'}
               </StatusLabel>
             }
           />
@@ -99,9 +112,18 @@ export const Screen12Connectivity: React.FC = () => {
             </ActionButton>
           </div>
 
+          {museGatewayStatus?.configWarning && (
+            <CalloutBox title="CONFIG NORMALIZED" className="mb-3">
+              {museGatewayStatus.configWarning}
+            </CalloutBox>
+          )}
+
           {lastMuseError && (
             <CalloutBox title="LAST GATEWAY NOTICE" className="mb-3">
-              {lastMuseError}
+              <div>{formatGatewayNotice(lastMuseError)}</div>
+              <div className="mt-1 font-mono-num text-[10px] text-neutral-500 break-all">
+                {lastMuseError}
+              </div>
             </CalloutBox>
           )}
 
@@ -114,7 +136,11 @@ export const Screen12Connectivity: React.FC = () => {
               <MetricRow
                 compact
                 label="Result"
-                value={lastMuseProbe.ok ? 'VERIFIED' : lastMuseProbe.error ?? 'FALLBACK'}
+                value={
+                  lastMuseProbe.ok
+                    ? 'VERIFIED'
+                    : formatGatewayNotice(lastMuseProbe.error ?? 'FALLBACK')
+                }
                 tone={lastMuseProbe.ok ? 'nominal' : 'caution'}
               />
             </SubCard>
@@ -154,6 +180,11 @@ export const Screen12Connectivity: React.FC = () => {
                   ROLE: {node.role} · OK {node.successCount} / ERR {node.errorCount}
                   {node.lastLatencyMs !== null ? ` · ${node.lastLatencyMs}ms` : ''}
                 </div>
+                {node.lastError && (
+                  <div className="mt-1.5 font-mono-num text-[10px] text-amber-700 break-words">
+                    {formatGatewayNotice(node.lastError)}
+                  </div>
+                )}
               </SubCard>
             ))}
           </div>
