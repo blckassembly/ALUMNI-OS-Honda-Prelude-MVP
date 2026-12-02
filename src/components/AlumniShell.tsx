@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { motion } from 'motion/react';
 import {
   Activity,
-  Building2,
   Car,
   ChevronLeft,
   ChevronRight,
@@ -11,31 +10,28 @@ import {
   KeyRound,
   LayoutGrid,
   LifeBuoy,
-  Network,
-  Radio,
+  Settings,
   ShieldCheck,
   Users,
   Wrench,
 } from 'lucide-react';
 import { useSimulation } from '../context/SimulationContext';
-import { getScreenMeta, NAV_RAIL_ITEMS, SCREENS_META, type NavRailId } from '../data/screensMeta';
+import { getScreenMeta, NAV_RAIL_ITEMS, type NavRailId } from '../data/screensMeta';
 import { useDrivingSwipeNavigation } from '../hooks/useDrivingSwipeNavigation';
 import { ActionButton, StatusLabel } from '../design-system';
 
 const NAV_ICONS: Record<NavRailId, React.ReactNode> = {
   OVERVIEW: <LayoutGrid className="w-4 h-4" />,
   SERVICE: <Wrench className="w-4 h-4" />,
-  DEALER: <Building2 className="w-4 h-4" />,
-  CONNECTED: <Radio className="w-4 h-4" />,
   PRIVACY: <Eye className="w-4 h-4" />,
   SECURITY: <ShieldCheck className="w-4 h-4" />,
   DRIVE: <Car className="w-4 h-4" />,
+  SETTINGS: <Settings className="w-4 h-4" />,
   IDENTITY: <Fingerprint className="w-4 h-4" />,
   ACCESS: <KeyRound className="w-4 h-4" />,
   RECOVERY: <LifeBuoy className="w-4 h-4" />,
   SHARING: <Users className="w-4 h-4" />,
   FLEET: <Activity className="w-4 h-4" />,
-  OEM: <Network className="w-4 h-4" />,
 };
 
 interface AlumniShellProps {
@@ -44,198 +40,102 @@ interface AlumniShellProps {
   activeHeaderAction?: string;
 }
 
-export const AlumniShell: React.FC<AlumniShellProps> = ({
-  children,
-  onHeaderAction,
-  activeHeaderAction,
-}) => {
+export const AlumniShell: React.FC<AlumniShellProps> = ({ children }) => {
   const {
     activeScreen,
     setActiveScreen,
     simStatus,
-    vehicle,
     museConnected,
+    driverPillText,
     offlineMode,
   } = useSimulation();
-  const [jumperOpen, setJumperOpen] = useState(false);
 
-  // Zero-Distraction Drive Mode: once in driving mode on Screen 16, collapse all chrome
+  // Zero-Distraction Drive Mode: once in driving mode on Screen 16, collapse top bar
   // so ONLY the split screen (3D driving | Blockchain Marker Line | Map) and far-right rail remain.
   const isZeroDistractionDrive = activeScreen === 16 && simStatus === 'RUNNING';
+  const isDriveGroup = activeScreen >= 16 && activeScreen <= 21;
 
-  const meta = getScreenMeta(activeScreen);
   const swipe = useDrivingSwipeNavigation({
     activeScreen,
     setActiveScreen,
-    enabled: !jumperOpen,
+    enabled: true,
   });
 
   const prevMeta = swipe.prevScreen !== null ? getScreenMeta(swipe.prevScreen) : null;
   const nextMeta = swipe.nextScreen !== null ? getScreenMeta(swipe.nextScreen) : null;
-
-  const handleHeaderButton = (action: string) => {
-    if (onHeaderAction) {
-      onHeaderAction(action);
-      return;
-    }
-    if (action === 'DRIVE READY') setActiveScreen(16);
-    else if (action === 'CLIMATE' || action === 'MEDIA') setActiveScreen(20);
-    else if (action === 'ASSIST SETTINGS') setActiveScreen(15);
-    else if (action === 'VIEW') setActiveScreen(17);
-    else if (action === 'MUSE BUDGET' || action === 'CONSENT') setActiveScreen(13);
-    else if (action === 'ACCESS LOG' || action === 'MODEL TRACE' || action === 'EVENTS') setActiveScreen(14);
-    else if (action === 'VERIFY MANIFEST' || action === 'MUSE ADAPTER') setActiveScreen(15);
-    else if (action === 'DIAGNOSTICS') setActiveScreen(7);
-    else if (action === 'DEALER' || action === 'DEALERS') setActiveScreen(9);
-    else if (action === 'HISTORY') setActiveScreen(8);
-    else if (action === 'SCHEDULE') setActiveScreen(10);
-    else if (action === 'AUDIT') setActiveScreen(14);
-    else if (action === 'OFFLINE MODE' || action === 'GATEWAY') setActiveScreen(12);
-  };
 
   return (
     <div className="w-screen h-screen bg-alumni-canvas text-alumni-text flex overflow-hidden select-none">
       {/* Main Content Column (Left of Persistent Far-Right Navigation Rail) */}
       <div
         className={`flex-1 min-w-0 flex flex-col h-full ${
-          isZeroDistractionDrive ? 'p-0' : 'px-5 pt-3 pb-2.5'
+          isZeroDistractionDrive ? 'p-0' : 'px-4 pt-2.5 pb-2.5'
         }`}
       >
-        {/* Upper Application Header (Collapsed in Zero-Distraction Drive Mode) */}
+        {/* Minimal Single-Row Header (Collapsed in Zero-Distraction Drive Mode) */}
         {!isZeroDistractionDrive && (
-          <header className="flex items-center justify-between gap-4 pb-2 border-b border-neutral-200 shrink-0">
-            <div className="flex items-center gap-3 min-w-0">
+          <header className="flex items-center justify-between gap-3 pb-2 mb-2 border-b border-neutral-200 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setActiveScreen(16)}
-                className="font-display text-base font-bold tracking-wider text-neutral-900 hover:text-alumni-cyan transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="font-display text-sm font-bold tracking-wider text-neutral-900 hover:text-alumni-cyan transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 ALUMNI OS
               </button>
-              <span className="text-neutral-300 text-sm" aria-hidden="true">
-                /
+              <span className="text-neutral-300 text-xs" aria-hidden="true">
+                ·
               </span>
-              <span className="font-display text-xs font-semibold tracking-wider text-neutral-500 whitespace-nowrap shrink-0">
+              <span className="font-display text-[11px] font-semibold tracking-wider text-neutral-500 whitespace-nowrap shrink-0 hidden sm:inline">
                 HONDA PRELUDE
-              </span>
-              <span className="text-neutral-200 text-xs hidden sm:inline" aria-hidden="true">
-                |
               </span>
               <button
                 type="button"
                 onClick={() => setActiveScreen(12)}
-                className="hidden md:inline-flex cursor-pointer"
-                title="Open Connectivity & Muse API Gateway (Screen 12)"
+                className="cursor-pointer ml-1"
+                title="Open Settings & Muse API Connection"
               >
                 <StatusLabel tone={museConnected && !offlineMode ? 'nominal' : 'muted'} boxed>
-                  {museConnected && !offlineMode
-                    ? 'MUSE — CONNECTED'
-                    : 'DEMO DRIVER — Muse not connected yet'}
+                  {driverPillText}
                 </StatusLabel>
               </button>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {meta.headerActions.map((act) => (
+              {isDriveGroup ? (
+                <>
+                  {(
+                    [
+                      [16, 'DRIVE'],
+                      [17, 'VISUALIZER'],
+                      [18, 'ROUTE'],
+                      [20, 'CABIN'],
+                      [21, 'BATTERY'],
+                    ] as const
+                  ).map(([screenNum, label]) => (
+                    <ActionButton
+                      key={screenNum}
+                      size="xs"
+                      pill
+                      active={activeScreen === screenNum}
+                      onClick={() => setActiveScreen(screenNum)}
+                    >
+                      {label}
+                    </ActionButton>
+                  ))}
+                </>
+              ) : (
                 <ActionButton
-                  key={act}
                   size="xs"
                   pill
-                  active={activeHeaderAction === act}
-                  onClick={() => handleHeaderButton(act)}
+                  variant="primary"
+                  onClick={() => setActiveScreen(16)}
                 >
-                  {act}
+                  BACK TO DRIVE
                 </ActionButton>
-              ))}
+              )}
             </div>
           </header>
-        )}
-
-        {/* Subheader (Collapsed in Zero-Distraction Drive Mode) */}
-        {!isZeroDistractionDrive && (
-          <div className="flex items-end justify-between gap-4 pt-2 pb-2 shrink-0">
-            <div className="min-w-0">
-              <div className="text-[10px] font-mono-num tracking-[0.12em] text-neutral-400 truncate">
-                {meta.breadcrumb}
-              </div>
-              <div className="flex items-baseline gap-2.5 mt-0.5">
-                <span className="font-display text-2xl font-bold leading-none text-neutral-300 font-mono-num">
-                  {meta.code}
-                </span>
-                <h1 className="font-display text-xl font-bold tracking-tight text-neutral-900 leading-none truncate">
-                  {meta.title}
-                </h1>
-              </div>
-            </div>
-
-            <div className="flex items-end gap-4 shrink-0 text-right">
-              <div className="relative">
-                <div className="font-display text-[11px] font-semibold tracking-wider text-neutral-700">
-                  {vehicle.vehicleModel}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setJumperOpen((v) => !v)}
-                  className="text-[10px] font-mono-num text-neutral-500 hover:text-alumni-cyan underline decoration-neutral-300 underline-offset-2 cursor-pointer"
-                  title="Jump to any numbered ALUMNI OS screen (01-30)"
-                >
-                  SCREEN {meta.code} / 30 ▾
-                </button>
-
-                {jumperOpen && (
-                  <div className="absolute right-0 top-full mt-1.5 w-72 max-h-80 overflow-y-auto alumni-scroll bg-white border border-neutral-200 rounded-xl p-2 z-50 shadow-xl text-left">
-                    <div className="flex items-center justify-between px-2 pb-1.5 mb-1 border-b border-neutral-100">
-                      <span className="font-display text-[11px] font-bold text-neutral-900 tracking-wider">
-                        ALL SCREENS (01–30)
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setJumperOpen(false)}
-                        className="text-[10px] text-neutral-400 hover:text-neutral-900 cursor-pointer"
-                      >
-                        CLOSE
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-1 gap-0.5">
-                      {[1, ...Array.from({ length: 25 }, (_, i) => i + 6)].map((num) => {
-                        const m = SCREENS_META[num];
-                        if (!m) return null;
-                        const current = activeScreen === num;
-                        return (
-                          <button
-                            key={num}
-                            type="button"
-                            onClick={() => {
-                              setActiveScreen(num);
-                              setJumperOpen(false);
-                            }}
-                            className={`flex items-center justify-between px-2 py-1 rounded text-[11px] font-mono-num transition-colors cursor-pointer ${
-                              current
-                                ? 'bg-alumni-cyan text-white font-semibold'
-                                : 'text-neutral-600 hover:bg-neutral-100'
-                            }`}
-                          >
-                            <span className="truncate">
-                              {m.code} · {m.title}
-                            </span>
-                            {m.isSimulationScreen && (
-                              <span
-                                className={`text-[9px] ml-2 shrink-0 ${
-                                  current ? 'text-white/90' : 'text-alumni-cyan'
-                                }`}
-                              >
-                                LIVE
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
         )}
 
         {/* Main Screen Visualization (Swipeable across Driving Screens 16–20) */}
@@ -300,104 +200,52 @@ export const AlumniShell: React.FC<AlumniShellProps> = ({
             </div>
           )}
         </main>
-
-        {/* Bottom Persistent Footer (Collapsed in Zero-Distraction Drive Mode) */}
-        {!isZeroDistractionDrive && (
-          <footer className="flex items-center justify-between gap-4 pt-2 mt-2 border-t border-neutral-200 shrink-0">
-            <div className="text-[11px] font-mono-num text-neutral-400 truncate">
-              {meta.isPlaceholderScreen
-                ? 'DEMO PLACEHOLDER · NAVIGATION PRESERVED'
-                : 'OAKLAND MARATHON → BAY BRIDGE → SF WHARF'}
-            </div>
-
-            {swipe.isDrivingScreen && (
-              <div
-                className="hidden sm:flex items-center gap-2 shrink-0"
-                aria-label="Driving screens swipe navigation (16 to 20)"
-              >
-                <span className="text-[10px] font-mono-num tracking-[0.14em] text-neutral-400">
-                  SWIPE 16–20
-                </span>
-                <div className="flex items-center gap-1.5">
-                  {swipe.screens.map((screenNum) => {
-                    const isCurrent = screenNum === activeScreen;
-                    const sMeta = getScreenMeta(screenNum);
-                    return (
-                      <button
-                        key={screenNum}
-                        type="button"
-                        onClick={() => setActiveScreen(screenNum)}
-                        title={`${sMeta.code} · ${sMeta.title}`}
-                        aria-label={`Go to screen ${sMeta.code} ${sMeta.title}`}
-                        aria-current={isCurrent ? 'page' : undefined}
-                        className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                          isCurrent
-                            ? 'w-6 bg-alumni-cyan'
-                            : 'w-2 bg-neutral-300 hover:bg-neutral-500'
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            <div className="flex items-center gap-3 shrink-0">
-              <span className="text-[10px] font-mono-num tracking-[0.16em] text-neutral-400">
-                NEXT
-              </span>
-              <ActionButton
-                variant="primary"
-                size="sm"
-                pill
-                onClick={() => setActiveScreen(meta.nextScreen)}
-              >
-                <span>{meta.nextLabel}</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </ActionButton>
-            </div>
-          </footer>
-        )}
       </div>
 
-      {/* Persistent Far-Right Navigation Rail (ALWAYS remains in Drive Mode) */}
+      {/* Minimal Persistent Far-Right Navigation Rail (DRIVE + SETTINGS only) */}
       <aside
         aria-label="ALUMNI OS Primary Navigation"
-        className="w-[78px] shrink-0 h-full bg-white border-l border-neutral-200 flex flex-col justify-between py-2 overflow-y-auto alumni-scroll"
+        className="w-[74px] shrink-0 h-full bg-white border-l border-neutral-200 flex flex-col justify-between py-4 px-1"
       >
-        {NAV_RAIL_ITEMS.map((item) => {
-          const isActive = item.screens.includes(activeScreen);
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveScreen(item.targetScreen)}
-              className={`relative w-full flex flex-col items-center justify-center py-1.5 px-1 transition-colors cursor-pointer group ${
-                isActive ? 'text-neutral-900' : 'text-neutral-400 hover:text-neutral-700'
-              }`}
-              title={`Open ${item.label} (Screen ${String(item.targetScreen).padStart(2, '0')})`}
-            >
-              {isActive && (
-                <span
-                  aria-hidden="true"
-                  className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] bg-alumni-cyan rounded-r"
-                />
-              )}
-              <div
-                className={`w-8 h-8 rounded-lg flex items-center justify-center border transition-colors ${
-                  isActive
-                    ? 'border-alumni-cyan/40 bg-alumni-cyan/10 text-alumni-cyan'
-                    : 'border-neutral-200 bg-neutral-50 text-neutral-500 group-hover:border-neutral-300 group-hover:text-neutral-700'
+        <div className="flex flex-col gap-3">
+          {NAV_RAIL_ITEMS.map((item) => {
+            const isActive = item.screens.includes(activeScreen);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveScreen(item.targetScreen)}
+                className={`relative w-full flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-colors cursor-pointer group ${
+                  isActive ? 'text-neutral-900' : 'text-neutral-400 hover:text-neutral-700'
                 }`}
+                title={item.id === 'DRIVE' ? 'Drive (Honda Prelude)' : 'Settings & Muse API'}
               >
-                {NAV_ICONS[item.id]}
-              </div>
-              <span className="mt-1 font-display text-[9px] font-semibold tracking-wider leading-none whitespace-nowrap">
-                {item.label}
-              </span>
-            </button>
-          );
-        })}
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-0 top-2 bottom-2 w-[2.5px] bg-alumni-cyan rounded-r"
+                  />
+                )}
+                <div
+                  className={`w-9 h-9 rounded-lg flex items-center justify-center border transition-colors ${
+                    isActive
+                      ? 'border-alumni-cyan/45 bg-alumni-cyan/10 text-alumni-cyan'
+                      : 'border-neutral-200 bg-neutral-50 text-neutral-500 group-hover:border-neutral-300 group-hover:text-neutral-700'
+                  }`}
+                >
+                  {NAV_ICONS[item.id]}
+                </div>
+                <span className="mt-1 font-display text-[9px] font-semibold tracking-wider leading-none whitespace-nowrap">
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="text-center font-mono-num text-[8px] text-neutral-400 tracking-wider leading-tight">
+          MVP
+        </div>
       </aside>
     </div>
   );

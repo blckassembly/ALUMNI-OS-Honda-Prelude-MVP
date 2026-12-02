@@ -1,33 +1,17 @@
 @import "tailwindcss";
 
 @theme {
-  /* Fonts */
-  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-
-  /* Core Two-Color Light Palette (Abundant White Space + Cool Neutral Grays) */
-  --color-alumni-canvas: #f5f6f8;
+  --color-alumni-canvas: #f5f7fa;
   --color-alumni-rail: #ffffff;
   --color-alumni-surface: #ffffff;
-  --color-alumni-surface-elevated: #f3f4f6;
-  --color-alumni-surface-hover: #ebedf0;
-  --color-alumni-surface-active: #e5e7eb;
-
-  /* Restrained Navigation Blue Accent (Active Route, Predicted Path & Focus) */
-  --color-alumni-cyan: #2563eb;
-  --color-alumni-cyan-bright: #1d4ed8;
+  --color-alumni-surface-elevated: #f8fafc;
+  --color-alumni-cyan: #0891b2;
   --color-alumni-cyan-ink: #ffffff;
-
-  /* High-Contrast Neutral Gray Ink Hierarchy */
-  --color-alumni-text-strong: #111827;
-  --color-alumni-text: #1f2937;
-  --color-alumni-text-secondary: #4b5563;
-  --color-alumni-text-muted: #6b7280;
-  --color-alumni-text-dim: #9ca3af;
-  --color-alumni-index-num: #d1d5db;
-
-  /* Subtle Semantic Status Colors (Light-Surface Calibrated) */
+  --color-alumni-text: #334155;
+  --color-alumni-text-strong: #0f172a;
+  --color-alumni-text-secondary: #475569;
+  --color-alumni-text-muted: #64748b;
+  --color-alumni-text-dim: #94a3b8;
   --color-alumni-nominal: #059669;
   --color-alumni-nominal-soft: #047857;
   --color-alumni-nominal-bg: #ecfdf5;
@@ -41,16 +25,10 @@
 
 @layer base {
   :root {
-    --alumni-bg: var(--color-alumni-canvas);
-    --alumni-panel: #ffffff;
-    --alumni-panel-subtle: #f8f9fb;
-    --alumni-cyan: var(--color-alumni-cyan);
-    --alumni-border: #e5e7eb;
-    --alumni-border-soft: #eef0f3;
-    --alumni-focus-ring: rgba(37, 99, 235, 0.45);
-    --alumni-radius-panel: 12px;
-    --alumni-radius-card: 10px;
-    --alumni-radius-control: 8px;
+    --font-display: "Chakra Petch", sans-serif;
+    --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    color-scheme: light;
   }
 
   * {
@@ -60,20 +38,14 @@
   html,
   body,
   #root {
-    height: 100%;
     width: 100%;
+    height: 100%;
     margin: 0;
     padding: 0;
-    background-color: var(--alumni-bg);
-    color: var(--color-alumni-text);
-    font-family: var(--font-sans);
     overflow: hidden;
-  }
-
-  button:focus-visible,
-  a:focus-visible {
-    outline: 2px solid var(--alumni-focus-ring);
-    outline-offset: 2px;
+    background: #f5f7fa;
+    color: #0f172a;
+    font-family: var(--font-sans);
   }
 }
 
@@ -86,32 +58,20 @@
   font-variant-numeric: tabular-nums;
 }
 
-.alumni-panel {
-  background-color: var(--alumni-panel);
-  border: 1px solid var(--alumni-border);
-  border-radius: var(--alumni-radius-panel);
-}
-
-.alumni-panel-subtle {
-  background-color: var(--alumni-panel-subtle);
-  border: 1px solid var(--alumni-border-soft);
-  border-radius: var(--alumni-radius-card);
-}
-
 .alumni-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 .alumni-scroll::-webkit-scrollbar-track {
-  background: #f3f4f6;
+  background: transparent;
 }
 
 .alumni-scroll::-webkit-scrollbar-thumb {
-  background: #d1d5db;
+  background: rgba(100, 116, 139, 0.25);
   border-radius: 9999px;
 }
 
 .alumni-scroll::-webkit-scrollbar-thumb:hover {
-  background: #9ca3af;
+  background: rgba(100, 116, 139, 0.45);
 }

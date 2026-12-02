@@ -1,0 +1,130 @@
+{
+  "name": "Market St Oakland to Beach St San Francisco",
+  "corridorId": "oakland-market-i80w-sf-beach",
+  "startLabel": "Market Street, Oakland, CA",
+  "endLabel": "Beach Street, San Francisco, CA",
+  "polyline": [
+    { "lat": 37.7986, "lng": -122.2738, "elevationM": 4 },
+    { "lat": 37.8032, "lng": -122.2747, "elevationM": 5 },
+    { "lat": 37.8075, "lng": -122.2755, "elevationM": 6 },
+    { "lat": 37.8112, "lng": -122.2768, "elevationM": 7 },
+    { "lat": 37.8148, "lng": -122.2782, "elevationM": 8 },
+    { "lat": 37.8156, "lng": -122.2835, "elevationM": 7 },
+    { "lat": 37.8165, "lng": -122.2908, "elevationM": 6 },
+    { "lat": 37.8192, "lng": -122.2975, "elevationM": 8 },
+    { "lat": 37.8234, "lng": -122.3048, "elevationM": 10 },
+    { "lat": 37.8256, "lng": -122.3135, "elevationM": 12 },
+    { "lat": 37.8240, "lng": -122.3235, "elevationM": 22 },
+    { "lat": 37.8206, "lng": -122.3375, "elevationM": 34 },
+    { "lat": 37.8160, "lng": -122.3525, "elevationM": 38 },
+    { "lat": 37.8104, "lng": -122.3665, "elevationM": 36 },
+    { "lat": 37.8058, "lng": -122.3712, "elevationM": 40 },
+    { "lat": 37.8002, "lng": -122.3768, "elevationM": 44 },
+    { "lat": 37.7942, "lng": -122.3832, "elevationM": 42 },
+    { "lat": 37.7885, "lng": -122.3895, "elevationM": 28 },
+    { "lat": 37.7862, "lng": -122.3936, "elevationM": 12 },
+    { "lat": 37.7892, "lng": -122.3948, "elevationM": 6 },
+    { "lat": 37.7932, "lng": -122.3930, "elevationM": 4 },
+    { "lat": 37.7978, "lng": -122.3958, "elevationM": 4 },
+    { "lat": 37.8025, "lng": -122.3996, "elevationM": 4 },
+    { "lat": 37.8065, "lng": -122.4048, "elevationM": 4 },
+    { "lat": 37.8084, "lng": -122.4114, "elevationM": 4 },
+    { "lat": 37.8075, "lng": -122.4188, "elevationM": 4 },
+    { "lat": 37.8068, "lng": -122.4265, "elevationM": 4 }
+  ],
+  "segments": [
+    { "startIdx": 0, "endIdx": 6, "speedLimitMph": 25, "lanes": 2, "label": "Market St & W Grand Ave, Oakland" },
+    { "startIdx": 6, "endIdx": 10, "speedLimitMph": 25, "lanes": 2, "label": "I-80 West & Toll Plaza Approach" },
+    { "startIdx": 10, "endIdx": 18, "speedLimitMph": 30, "lanes": 2, "label": "Bay Bridge Corridor (I-80 West)" },
+    { "startIdx": 18, "endIdx": 23, "speedLimitMph": 20, "lanes": 2, "label": "Fremont St & The Embarcadero, SF" },
+    { "startIdx": 23, "endIdx": 26, "speedLimitMph": 20, "lanes": 2, "label": "Fisherman's Wharf & Beach St, SF" }
+  ],
+  "signals": [
+    { "distanceM": 580, "cycle": { "greenSec": 24, "yellowSec": 4, "redSec": 12 }, "phaseOffsetSec": 22, "label": "Market St & 14th St" },
+    { "distanceM": 1520, "cycle": { "greenSec": 24, "yellowSec": 4, "redSec": 12 }, "phaseOffsetSec": 14, "label": "Market St & W Grand Ave" },
+    { "distanceM": 2620, "cycle": { "greenSec": 24, "yellowSec": 4, "redSec": 12 }, "phaseOffsetSec": 28, "label": "W Grand Ave & Mandela Pkwy" },
+    { "distanceM": 4650, "cycle": { "greenSec": 24, "yellowSec": 4, "redSec": 12 }, "phaseOffsetSec": 18, "label": "Bay Bridge Toll Metering" },
+    { "distanceM": 14120, "cycle": { "greenSec": 24, "yellowSec": 4, "redSec": 12 }, "phaseOffsetSec": 12, "label": "Fremont St & Howard St" },
+    { "distanceM": 15020, "cycle": { "greenSec": 24, "yellowSec": 4, "redSec": 12 }, "phaseOffsetSec": 26, "label": "Embarcadero & Market St" },
+    { "distanceM": 15980, "cycle": { "greenSec": 24, "yellowSec": 4, "redSec": 12 }, "phaseOffsetSec": 34, "label": "Embarcadero & Broadway" },
+    { "distanceM": 16850, "cycle": { "greenSec": 24, "yellowSec": 4, "redSec": 12 }, "phaseOffsetSec": 16, "label": "Embarcadero & Bay St" },
+    { "distanceM": 17650, "cycle": { "greenSec": 24, "yellowSec": 4, "redSec": 12 }, "phaseOffsetSec": 28, "label": "Beach St & Mason St" }
+  ],
+  "landPolygons": [
+    {
+      "id": "east-bay-oakland",
+      "name": "Oakland / East Bay",
+      "heightM": 6,
+      "rings": [
+        [
+          { "lat": 37.785, "lng": -122.295 },
+          { "lat": 37.798, "lng": -122.305 },
+          { "lat": 37.812, "lng": -122.318 },
+          { "lat": 37.826, "lng": -122.322 },
+          { "lat": 37.835, "lng": -122.308 },
+          { "lat": 37.848, "lng": -122.292 },
+          { "lat": 37.848, "lng": -122.240 },
+          { "lat": 37.785, "lng": -122.240 }
+        ]
+      ]
+    },
+    {
+      "id": "yerba-buena-treasure",
+      "name": "Yerba Buena & Treasure Island",
+      "heightM": 26,
+      "rings": [
+        [
+          { "lat": 37.806, "lng": -122.371 },
+          { "lat": 37.813, "lng": -122.373 },
+          { "lat": 37.828, "lng": -122.375 },
+          { "lat": 37.830, "lng": -122.365 },
+          { "lat": 37.814, "lng": -122.360 },
+          { "lat": 37.805, "lng": -122.362 }
+        ]
+      ]
+    },
+    {
+      "id": "san-francisco-peninsula",
+      "name": "San Francisco",
+      "heightM": 8,
+      "rings": [
+        [
+          { "lat": 37.770, "lng": -122.445 },
+          { "lat": 37.812, "lng": -122.445 },
+          { "lat": 37.810, "lng": -122.416 },
+          { "lat": 37.809, "lng": -122.404 },
+          { "lat": 37.801, "lng": -122.397 },
+          { "lat": 37.792, "lng": -122.391 },
+          { "lat": 37.783, "lng": -122.387 },
+          { "lat": 37.770, "lng": -122.385 }
+        ]
+      ]
+    }
+  ],
+  "buildings": [
+    { "lat": 37.8045, "lng": -122.2715, "widthM": 90, "depthM": 90, "heightM": 95, "zone": "oakland" },
+    { "lat": 37.8068, "lng": -122.2718, "widthM": 75, "depthM": 85, "heightM": 120, "zone": "oakland" },
+    { "lat": 37.8085, "lng": -122.2725, "widthM": 85, "depthM": 75, "heightM": 82, "zone": "oakland" },
+    { "lat": 37.8022, "lng": -122.2788, "widthM": 110, "depthM": 85, "heightM": 42, "zone": "oakland" },
+    { "lat": 37.8102, "lng": -122.2798, "widthM": 95, "depthM": 80, "heightM": 38, "zone": "oakland" },
+    { "lat": 37.8134, "lng": -122.2810, "widthM": 100, "depthM": 90, "heightM": 34, "zone": "oakland" },
+    { "lat": 37.8172, "lng": -122.2870, "widthM": 120, "depthM": 80, "heightM": 28, "zone": "oakland" },
+    { "lat": 37.7895, "lng": -122.3982, "widthM": 85, "depthM": 85, "heightM": 265, "zone": "sf" },
+    { "lat": 37.7915, "lng": -122.3965, "widthM": 80, "depthM": 80, "heightM": 210, "zone": "sf" },
+    { "lat": 37.7932, "lng": -122.3995, "widthM": 95, "depthM": 85, "heightM": 180, "zone": "sf" },
+    { "lat": 37.7950, "lng": -122.4025, "widthM": 80, "depthM": 85, "heightM": 235, "zone": "sf" },
+    { "lat": 37.7880, "lng": -122.4012, "widthM": 90, "depthM": 90, "heightM": 155, "zone": "sf" },
+    { "lat": 37.7905, "lng": -122.4038, "widthM": 100, "depthM": 85, "heightM": 135, "zone": "sf" },
+    { "lat": 37.7968, "lng": -122.3990, "widthM": 85, "depthM": 85, "heightM": 115, "zone": "sf" },
+    { "lat": 37.7995, "lng": -122.4022, "widthM": 95, "depthM": 90, "heightM": 72, "zone": "sf" },
+    { "lat": 37.8022, "lng": -122.4048, "widthM": 105, "depthM": 85, "heightM": 48, "zone": "sf" },
+    { "lat": 37.8045, "lng": -122.4085, "widthM": 110, "depthM": 90, "heightM": 36, "zone": "sf" },
+    { "lat": 37.8058, "lng": -122.4150, "widthM": 120, "depthM": 85, "heightM": 24, "zone": "sf" },
+    { "lat": 37.8046, "lng": -122.4215, "widthM": 115, "depthM": 80, "heightM": 28, "zone": "sf" }
+  ],
+  "bridgeTowers": [
+    { "lat": 37.8206, "lng": -122.3375, "heightM": 160, "kind": "east-sas" },
+    { "lat": 37.8030, "lng": -122.3740, "heightM": 155, "kind": "west-suspension" },
+    { "lat": 37.7916, "lng": -122.3862, "heightM": 155, "kind": "west-suspension" }
+  ]
+}

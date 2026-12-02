@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUp,
@@ -6,20 +6,30 @@ import {
   CheckCircle2,
   Clock,
   CloudSun,
+  Delete,
+  Lock,
   Map as MapIcon,
   MapPin,
+  Music,
   Pause,
   Play,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
+  SkipBack,
+  SkipForward,
+  Unlock,
+  Volume2,
+  VolumeX,
   Zap,
 } from 'lucide-react';
 import { useSimulation } from '../context/SimulationContext';
+import { useCabinMusic } from '../context/MusicContext';
 import { ThreeViewportHost } from '../components/ThreeViewportHost';
-import { BirdEyeMapViewport, type LiveMapRouteMeta } from '../components/BirdEyeMapViewport';
+import { BirdEyeMapViewport } from '../components/BirdEyeMapViewport';
 import { BlockchainMarkerDivider } from '../components/BlockchainMarkerDivider';
 import { LiveVoiceWidget } from '../components/LiveVoiceWidget';
+import { CabinMusicPill } from '../components/CabinMusicPill';
 import { MapsGroundingPanel } from '../components/MapsGroundingPanel';
 import type { CameraId } from '../../packages/cameras';
 import type { ViewportCameraMode } from '../../packages/simulator/SimulatorEngine';
@@ -49,6 +59,17 @@ export const Screen16DriveReady: React.FC = () => {
     simStatus,
     autonomyState,
     museConnected,
+    driverPillText,
+    totalRouteMeters,
+    liveRouteMeta,
+    carUnlocked,
+    unlockCarWithPin,
+    lockCar,
+    originAddress,
+    destinationAddress,
+    routeLocked,
+    lockRouteAddresses,
+    unlockRouteAddresses,
     startSimulation,
     pauseSimulation,
     resumeSimulation,
@@ -57,25 +78,65 @@ export const Screen16DriveReady: React.FC = () => {
     clearConflictNow,
     triggerConflictNow,
     vehicle,
+    perception,
     roadMemoryRecord,
     lastSafetyValidation,
   } = useSimulation();
 
-  const [liveRouteMeta, setLiveRouteMeta] = useState<LiveMapRouteMeta | null>(null);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [originDraft, setOriginDraft] = useState(originAddress);
+  const [destDraft, setDestDraft] = useState(destinationAddress);
+
+  useEffect(() => {
+    setOriginDraft(originAddress);
+  }, [originAddress]);
+
+  useEffect(() => {
+    setDestDraft(destinationAddress);
+  }, [destinationAddress]);
+
+  const handleDigitPress = (digit: string) => {
+    const next = (pinInput + digit).slice(0, 3);
+    setPinError(null);
+    if (next.length < 3) {
+      setPinInput(next);
+      return;
+    }
+    const unlocked = unlockCarWithPin(next);
+    if (unlocked) {
+      setPinInput('');
+      setPinError(null);
+    } else {
+      setPinInput('');
+      setPinError('INVALID KEY — ENTER 369');
+    }
+  };
+
+  const handleBackspace = () => {
+    setPinInput((prev) => prev.slice(0, -1));
+    setPinError(null);
+  };
+
+  const handleClearPin = () => {
+    setPinInput('');
+    setPinError(null);
+  };
 
   const isDriving = simStatus === 'RUNNING';
-  const progressPct = Math.min(
-    100,
-    Math.round((vehicle.distanceTraveledMeters / Math.max(1, scenarioDef.totalLengthMeters)) * 100)
+  const totalRouteMiles = totalRouteMeters / 1609.344;
+  const drivenMiles = vehicle.distanceTraveledMiles;
+  const progressFraction = Math.max(
+    0,
+    Math.min(1, vehicle.distanceTraveledMeters / Math.max(1, totalRouteMeters))
   );
-  const totalRouteMeters = liveRouteMeta?.distanceMeters ?? 17700; // ~11.0 mi Oakland Marathon -> SF Wharf
-  const remainingMeters = Math.max(0, totalRouteMeters * (1 - progressPct / 100));
-  const remainingMiles = (remainingMeters / 1609.34).toFixed(1);
+  const remainingMeters = Math.max(0, totalRouteMeters - vehicle.distanceTraveledMeters);
+  const remainingMiles = Math.max(0, totalRouteMiles - drivenMiles).toFixed(2);
   const remainingDurationMs =
     liveRouteMeta && liveRouteMeta.durationMillis > 0
-      ? liveRouteMeta.durationMillis * (1 - progressPct / 100)
-      : Math.max(60000, (remainingMeters / 1609.34 / 32) * 3600000);
-  const remainingMins = Math.max(1, Math.round(remainingDurationMs / 60000));
+      ? liveRouteMeta.durationMillis * (1 - progressFraction)
+      : Math.max(60000, (remainingMeters / 1609.344 / Math.max(15, vehicle.speedMph || 22)) * 3600000);
+  const remainingMins = Math.max(0, Math.round(remainingDurationMs / 60000));
   const etaLabel = new Date(Date.now() + remainingDurationMs).toLocaleTimeString([], {
     hour: 'numeric',
     minute: '2-digit',
@@ -85,10 +146,9 @@ export const Screen16DriveReady: React.FC = () => {
     roadMemoryRecord.waypoints.find((w) => vehicle.distanceTraveledMeters < w.zMeters) ??
     roadMemoryRecord.waypoints[roadMemoryRecord.waypoints.length - 1];
   const distToNextMi = Math.max(
-    0.1,
-    ((nextWaypoint.zMeters - vehicle.distanceTraveledMeters) / Math.max(1, scenarioDef.totalLengthMeters)) *
-      (totalRouteMeters / 1609.34)
-  ).toFixed(1);
+    0,
+    (nextWaypoint.zMeters - vehicle.distanceTraveledMeters) / 1609.344
+  ).toFixed(2);
 
   return (
     <div
@@ -96,14 +156,13 @@ export const Screen16DriveReady: React.FC = () => {
         isDriving ? '' : 'rounded-xl border border-neutral-300'
       }`}
     >
-      {/* LEFT PANE: High-Contrast 3D Semantic Driving + Large MPH + Animated Turn Signals + Voice Co-Pilot */}
+      {/* LEFT PANE: Minimalist 3D Semantic Driving + Speed + Unlock/Route Dock */}
       <div className="relative w-[42%] min-w-[280px] max-w-[540px] h-full bg-[#e6eaf0] overflow-hidden shrink-0">
         <ThreeViewportHost mode={{ kind: 'DRIVE_CHASE' }} />
 
-        {/* Top-Left High-Contrast Instrument Cluster: Gear Strip + Turn Signals + Large 62px MPH */}
+        {/* Top-Left Clean Instrument Cluster */}
         <div className="absolute top-4 left-5 z-10 pointer-events-none select-none">
           <div className="flex items-center gap-2 font-display text-[11px] tracking-[0.14em]">
-            {/* Left Turn Signal Chevron */}
             <span
               aria-label="Left turn signal"
               className={`inline-flex items-center justify-center w-5 h-5 rounded font-bold text-xs transition-colors ${
@@ -127,7 +186,6 @@ export const Screen16DriveReady: React.FC = () => {
               );
             })}
 
-            {/* Right Turn Signal Chevron */}
             <span
               aria-label="Right turn signal"
               className={`inline-flex items-center justify-center w-5 h-5 rounded font-bold text-xs transition-colors ${
@@ -144,18 +202,17 @@ export const Screen16DriveReady: React.FC = () => {
                 className={`ml-0.5 inline-flex items-center justify-center w-4 h-4 rounded-full text-white text-[9px] font-bold ${
                   museConnected ? 'bg-alumni-cyan' : 'bg-neutral-700'
                 }`}
-                title={museConnected ? 'Muse Connected' : 'Local Safe Driver'}
+                title={driverPillText}
               >
                 M
               </span>
             )}
           </div>
 
-          {/* Large, unmistakable moving speed readout */}
-          <div className="mt-1.5 flex items-baseline gap-2">
+          <div className="mt-1 flex items-baseline gap-2">
             <span
               className="font-mono-num font-light text-neutral-950 leading-none tracking-tight drop-shadow-[0_1px_0_rgba(255,255,255,0.9)]"
-              style={{ fontSize: '62px' }}
+              style={{ fontSize: '60px' }}
             >
               {Math.round(vehicle.speedMph)}
             </span>
@@ -164,7 +221,19 @@ export const Screen16DriveReady: React.FC = () => {
             </span>
           </div>
 
-          {/* Explicit Signal Pill when signaling lane change */}
+          <div className="mt-1 font-mono-num text-[10px] font-semibold text-neutral-700">
+            {drivenMiles.toFixed(2)} mi · {remainingMiles} mi left
+          </div>
+          <div
+            className={`mt-1 inline-flex items-center px-2 py-0.5 rounded border font-mono-num text-[9px] font-bold tracking-wider shadow-2xs ${
+              museConnected
+                ? 'bg-white/95 border-alumni-cyan text-alumni-cyan'
+                : 'bg-white/95 border-neutral-300 text-neutral-700'
+            }`}
+          >
+            {driverPillText}
+          </div>
+
           {vehicle.turnSignal !== 'OFF' && (
             <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500 text-white font-mono-num text-[10px] font-bold tracking-wider shadow-xs animate-pulse">
               {vehicle.turnSignal === 'LEFT' ? '◄ SIGNALING LEFT' : 'SIGNALING RIGHT ►'}
@@ -172,17 +241,8 @@ export const Screen16DriveReady: React.FC = () => {
           )}
         </div>
 
-        {/* Top-Right Dynamic Zone Speed Limit & Battery */}
+        {/* Top-Right Clean Speed Limit + Active Traffic Control Alert */}
         <div className="absolute top-4 right-4 z-10 pointer-events-none flex flex-col items-end gap-1.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-mono-num font-semibold text-neutral-700">
-            <span>{vehicle.batteryPct}%</span>
-            <span className="inline-flex items-center w-6 h-3 rounded-[3px] border border-neutral-600 p-[1.5px] bg-white/80">
-              <span
-                className="h-full bg-neutral-900 rounded-[1px]"
-                style={{ width: `${Math.max(8, vehicle.batteryPct)}%` }}
-              />
-            </span>
-          </div>
           <div
             className="w-10 h-10 rounded-full bg-white border-[2.5px] border-neutral-800 flex flex-col items-center justify-center font-mono-num shadow-sm"
             title={currentCorridorZone.label}
@@ -192,9 +252,26 @@ export const Screen16DriveReady: React.FC = () => {
               {currentCorridorZone.speedLimitMph}
             </span>
           </div>
-          <div className="px-1.5 py-0.5 rounded bg-white/90 border border-neutral-300 font-mono-num text-[9px] font-semibold text-neutral-700 shadow-2xs">
-            {currentCorridorZone.isBridge ? 'BRIDGE' : 'LOCAL'}
-          </div>
+          {perception.stopSignDistanceMeters !== null && perception.stopSignDistanceMeters < 75 && (
+            <div className="px-2 py-0.5 rounded bg-red-600 text-white font-mono-num text-[9px] font-bold tracking-wider shadow-xs">
+              STOP SIGN · {Math.max(0, Math.round(perception.stopSignDistanceMeters))}m
+            </div>
+          )}
+          {perception.trafficSignalState !== 'NONE' &&
+            perception.distanceToSignalMeters !== null &&
+            perception.distanceToSignalMeters < 85 && (
+              <div
+                className={`px-2 py-0.5 rounded font-mono-num text-[9px] font-bold tracking-wider shadow-xs ${
+                  perception.trafficSignalState === 'RED'
+                    ? 'bg-red-600 text-white'
+                    : perception.trafficSignalState === 'YELLOW'
+                      ? 'bg-amber-500 text-white'
+                      : 'bg-emerald-600 text-white'
+                }`}
+              >
+                {perception.trafficSignalState} LIGHT · {Math.max(0, Math.round(perception.distanceToSignalMeters))}m
+              </div>
+            )}
         </div>
 
         {/* Conflict / Safe-Stop Alert (only appears if active) */}
@@ -220,10 +297,13 @@ export const Screen16DriveReady: React.FC = () => {
           </div>
         )}
 
-        {/* Bottom Controls + Live Voice Co-Pilot */}
+        {/* Bottom Controls: Driving minimal pills OR 369 Keypad -> Address Lock -> Start Drive */}
         {isDriving ? (
           <>
-            <div className="absolute bottom-3 left-3 z-20 flex items-center gap-1.5 opacity-30 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
+            <div
+              data-swipe-ignore="true"
+              className="absolute bottom-3 left-3 z-20 flex items-center gap-1.5 opacity-30 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200"
+            >
               <button
                 type="button"
                 onClick={pauseSimulation}
@@ -237,45 +317,200 @@ export const Screen16DriveReady: React.FC = () => {
                 type="button"
                 onClick={triggerConflictNow}
                 className="px-2.5 py-1 rounded-full bg-white border border-neutral-300 text-[10px] font-mono-num font-semibold text-neutral-700 hover:border-orange-500 hover:text-orange-600 flex items-center gap-1 shadow-xs cursor-pointer"
-                title="Inject bridge lane closure"
+                title="Inject SF lane hazard"
               >
                 <AlertTriangle className="w-3 h-3" />
                 HAZARD
               </button>
             </div>
-            <div className="absolute bottom-3 right-3 z-20">
+            <div className="absolute bottom-3 right-3 z-20 flex items-end gap-1.5">
+              <CabinMusicPill zeroDistraction />
               <LiveVoiceWidget zeroDistraction />
             </div>
           </>
         ) : (
-          <div className="absolute bottom-3.5 left-3.5 right-3.5 z-20 flex flex-col gap-2">
-            <div className="flex justify-end">
-              <LiveVoiceWidget />
+          <div
+            data-swipe-ignore="true"
+            className="absolute bottom-3.5 left-3.5 right-3.5 z-20 flex flex-col gap-2"
+          >
+            <div className="flex items-end justify-end gap-1.5">
+              <CabinMusicPill />
+              {carUnlocked && <LiveVoiceWidget />}
             </div>
-            <div className="bg-white border border-neutral-300 rounded-xl px-3.5 py-2.5 shadow-sm flex flex-col gap-2">
-              <div className="flex items-center justify-between text-[10px] font-mono-num font-semibold text-neutral-600">
-                <span className="truncate">{currentCorridorZone.label}</span>
-                <span className="shrink-0 ml-2 text-neutral-500">{progressPct}%</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                {simStatus === 'PAUSED' ? (
-                  <ActionButton size="sm" variant="primary" fullWidth onClick={resumeSimulation}>
-                    <Play className="w-3.5 h-3.5" />
-                    RESUME DRIVE
-                  </ActionButton>
-                ) : (
-                  <ActionButton size="sm" variant="primary" fullWidth onClick={startSimulation}>
-                    <Play className="w-3.5 h-3.5" />
-                    START DRIVE
-                  </ActionButton>
+
+            {!carUnlocked ? (
+              <div className="bg-white/95 backdrop-blur-xs border border-neutral-300 rounded-2xl p-3.5 shadow-md flex flex-col gap-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-neutral-700" />
+                    <span className="font-mono-num text-[11px] font-bold tracking-[0.12em] text-neutral-900">
+                      ACCESS KEYPAD
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5" aria-label="PIN progress">
+                    {[0, 1, 2].map((idx) => (
+                      <span
+                        key={idx}
+                        className={`w-2.5 h-2.5 rounded-full border ${
+                          idx < pinInput.length
+                            ? 'bg-neutral-900 border-neutral-900'
+                            : 'bg-neutral-100 border-neutral-300'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                {pinError && (
+                  <div className="text-[10px] font-mono-num font-bold text-red-600 text-center">
+                    {pinError}
+                  </div>
                 )}
-                {simStatus !== 'READY' && (
-                  <ActionButton size="sm" variant="ghost" onClick={stopSimulation}>
-                    <RotateCcw className="w-3.5 h-3.5" />
-                  </ActionButton>
-                )}
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+                    <button
+                      key={digit}
+                      type="button"
+                      onClick={() => handleDigitPress(digit)}
+                      aria-label={`Digit ${digit}`}
+                      className="h-9 rounded-lg border border-neutral-300 bg-neutral-50 hover:bg-neutral-100 active:bg-neutral-200 font-mono-num text-sm font-semibold text-neutral-900 transition-colors cursor-pointer"
+                    >
+                      {digit}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={handleClearPin}
+                    aria-label="Clear PIN"
+                    className="h-9 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-100 font-mono-num text-[10px] font-bold tracking-wider text-neutral-500 transition-colors cursor-pointer"
+                  >
+                    CLR
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDigitPress('0')}
+                    aria-label="Digit 0"
+                    className="h-9 rounded-lg border border-neutral-300 bg-neutral-50 hover:bg-neutral-100 active:bg-neutral-200 font-mono-num text-sm font-semibold text-neutral-900 transition-colors cursor-pointer"
+                  >
+                    0
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleBackspace}
+                    aria-label="Backspace PIN"
+                    className="h-9 rounded-lg border border-neutral-200 bg-white hover:bg-neutral-100 flex items-center justify-center text-neutral-600 transition-colors cursor-pointer"
+                  >
+                    <Delete className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-            </div>
+            ) : !routeLocked ? (
+              <div className="bg-white/95 backdrop-blur-xs border border-neutral-300 rounded-2xl p-3.5 shadow-md flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <Unlock className="w-3.5 h-3.5 text-emerald-600" />
+                    <span className="font-mono-num text-[10px] font-bold tracking-[0.12em] text-neutral-900">
+                      LOCK ROUTE ADDRESSES
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={lockCar}
+                    className="font-mono-num text-[9px] font-bold text-neutral-500 hover:text-neutral-900 cursor-pointer"
+                  >
+                    LOCK CAR
+                  </button>
+                </div>
+
+                <label className="flex flex-col gap-0.5">
+                  <span className="font-mono-num text-[9px] font-bold tracking-wider text-neutral-500">
+                    BEGINNING ADDRESS
+                  </span>
+                  <input
+                    type="text"
+                    value={originDraft}
+                    onChange={(e) => setOriginDraft(e.target.value)}
+                    aria-label="Beginning address"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white font-mono-num text-[11px] text-neutral-900 focus:outline-none focus:border-neutral-700"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-0.5">
+                  <span className="font-mono-num text-[9px] font-bold tracking-wider text-neutral-500">
+                    DESTINATION ADDRESS
+                  </span>
+                  <input
+                    type="text"
+                    value={destDraft}
+                    onChange={(e) => setDestDraft(e.target.value)}
+                    aria-label="Destination address"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white font-mono-num text-[11px] text-neutral-900 focus:outline-none focus:border-neutral-700"
+                  />
+                </label>
+
+                <ActionButton
+                  size="sm"
+                  variant="primary"
+                  fullWidth
+                  disabled={!originDraft.trim() || !destDraft.trim()}
+                  onClick={() => lockRouteAddresses(originDraft, destDraft)}
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  LOCK IN ADDRESSES
+                </ActionButton>
+              </div>
+            ) : (
+              <div className="bg-white/95 backdrop-blur-xs border border-neutral-300 rounded-xl px-3.5 py-2.5 shadow-sm flex flex-col gap-2">
+                <div className="flex items-start justify-between gap-2 text-[10px] font-mono-num text-neutral-700">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-semibold text-neutral-900">
+                      FROM: {originAddress}
+                    </div>
+                    <div className="truncate text-neutral-600 mt-0.5">
+                      TO: {destinationAddress}
+                    </div>
+                  </div>
+                  {simStatus === 'READY' && (
+                    <button
+                      type="button"
+                      onClick={unlockRouteAddresses}
+                      className="shrink-0 font-bold text-neutral-500 hover:text-neutral-900 cursor-pointer"
+                    >
+                      EDIT
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {simStatus === 'PAUSED' ? (
+                    <ActionButton size="sm" variant="primary" fullWidth onClick={resumeSimulation}>
+                      <Play className="w-3.5 h-3.5" />
+                      RESUME DRIVE
+                    </ActionButton>
+                  ) : (
+                    <ActionButton size="sm" variant="primary" fullWidth onClick={startSimulation}>
+                      <Play className="w-3.5 h-3.5" />
+                      START DRIVE
+                    </ActionButton>
+                  )}
+                  {simStatus !== 'READY' ? (
+                    <ActionButton size="sm" variant="ghost" onClick={stopSimulation}>
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </ActionButton>
+                  ) : (
+                    <ActionButton
+                      size="sm"
+                      variant="ghost"
+                      onClick={lockCar}
+                      title="Lock vehicle keypad"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                    </ActionButton>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -289,10 +524,8 @@ export const Screen16DriveReady: React.FC = () => {
           defaultView="BIRD_EYE"
           compactHud
           zeroDistraction={isDriving}
-          onRouteMetaChange={setLiveRouteMeta}
         />
 
-        {/* Minimalist Floating Turn & ETA Cards — shown when preparing/paused; hidden in Zero-Distraction Drive Mode */}
         {!isDriving && (
           <>
             <div className="absolute top-3.5 left-3.5 z-10 w-60 bg-white/96 border border-neutral-200 rounded-xl px-3.5 py-2.5 shadow-sm pointer-events-none">
@@ -308,8 +541,8 @@ export const Screen16DriveReady: React.FC = () => {
                 </div>
               </div>
               <div className="mt-2 pt-1.5 border-t border-neutral-100 flex items-center justify-between text-[10px] font-mono-num text-neutral-400">
-                <span className="truncate">I-80 W · Bay Bridge</span>
-                <span className="shrink-0 ml-2">SF Wharf</span>
+                <span className="truncate">SF Rush · 25 MPH</span>
+                <span className="shrink-0 ml-2">505 Beach</span>
               </div>
             </div>
 
@@ -323,7 +556,7 @@ export const Screen16DriveReady: React.FC = () => {
                 </span>
               </div>
               <div className="text-[11px] text-neutral-500 truncate mt-0.5">
-                {scenarioDef.destinationLabel}
+                {destinationAddress}
               </div>
             </div>
           </>
@@ -345,6 +578,7 @@ export const Screen17DrivingVisualization: React.FC = () => {
     restoreAllCameras,
     perception,
     museConnected,
+    driverPillText,
     museCalling,
     autonomyState,
     lastDecision,
@@ -354,7 +588,6 @@ export const Screen17DrivingVisualization: React.FC = () => {
     triggerConflictNow,
     simStatus,
     startSimulation,
-    scenarioId,
     vehicle,
   } = useSimulation();
 
@@ -650,7 +883,7 @@ export const Screen17DrivingVisualization: React.FC = () => {
           <MetricRow
             compact
             label="Muse Ember"
-            value={museConnected ? 'MUSE — CONNECTED' : 'DEMO DRIVER — Muse not connected yet'}
+            value={driverPillText}
             tone={museConnected ? 'nominal' : 'caution'}
           />
           <MetricRow
@@ -745,7 +978,7 @@ export const Screen17DrivingVisualization: React.FC = () => {
             </ActionButton>
             <ActionButton variant="caution" size="md" onClick={triggerConflictNow}>
               <AlertTriangle className="w-3.5 h-3.5" />
-              BRIDGE HAZARD
+              LANE HAZARD
             </ActionButton>
           </div>
         </div>
@@ -759,6 +992,8 @@ export const Screen17DrivingVisualization: React.FC = () => {
    ========================================================================= */
 export const Screen18Navigation: React.FC = () => {
   const {
+    originAddress,
+    destinationAddress,
     scenarioDef,
     currentCorridorZone,
     simStatus,
@@ -768,6 +1003,8 @@ export const Screen18Navigation: React.FC = () => {
     finishSimulation,
     stopSimulation,
     vehicle,
+    totalRouteMeters,
+    liveRouteMeta,
     perception,
     conflictActive,
     roadMemoryRecord,
@@ -779,27 +1016,22 @@ export const Screen18Navigation: React.FC = () => {
   } = useSimulation();
 
   const [routeViewMode, setRouteViewMode] = useState<'BIRD_EYE_MAP' | 'THREE_SIM'>('BIRD_EYE_MAP');
-  const [liveRouteMeta, setLiveRouteMeta] = useState<LiveMapRouteMeta | null>(null);
 
-  const progressPct = Math.min(
-    100,
-    Math.round((vehicle.distanceTraveledMeters / Math.max(1, scenarioDef.totalLengthMeters)) * 100)
-  );
-  const totalRouteMeters = liveRouteMeta?.distanceMeters ?? scenarioDef.totalLengthMeters;
-  const remainingMeters = Math.max(0, totalRouteMeters * (1 - progressPct / 100));
-  const remainingMiles = (remainingMeters / 1609.34).toFixed(2);
+  const progressFraction = Math.max(0, Math.min(1, vehicle.distanceTraveledMeters / Math.max(1, totalRouteMeters)));
+  const progressPct = Math.round(progressFraction * 100);
+  const remainingMiles = Math.max(0, totalRouteMeters / 1609.344 - vehicle.distanceTraveledMiles).toFixed(2);
   const remainingDurationMs =
     liveRouteMeta && liveRouteMeta.durationMillis > 0
-      ? liveRouteMeta.durationMillis * (1 - progressPct / 100)
+      ? liveRouteMeta.durationMillis * (1 - progressFraction)
       : 0;
   const routeDurationMins =
     liveRouteMeta && liveRouteMeta.durationMillis > 0
-      ? Math.max(1, Math.round(remainingDurationMs / 60000))
+      ? Math.max(0, Math.round(remainingDurationMs / 60000))
       : null;
 
   // Trip Summary calculations derived once Google Maps Routes API computes the route
   const etaFormatted = liveRouteMeta
-    ? new Date(Date.now() + Math.max(60000, remainingDurationMs)).toLocaleTimeString([], {
+    ? new Date(Date.now() + remainingDurationMs).toLocaleTimeString([], {
         hour: 'numeric',
         minute: '2-digit',
       })
@@ -807,7 +1039,7 @@ export const Screen18Navigation: React.FC = () => {
 
   const driveModeKwhPerMi =
     vehicle.driveMode === 'ECO' ? 0.25 : vehicle.driveMode === 'SPORT' ? 0.34 : 0.29;
-  const totalMilesNum = totalRouteMeters / 1609.34;
+  const totalMilesNum = totalRouteMeters / 1609.344;
   const estBatteryKwh = totalMilesNum * driveModeKwhPerMi;
   const estBatteryPct = Math.max(0.1, (estBatteryKwh / 68) * 100); // 68 kWh virtual Prelude pack
   const projectedRangeAfterMi = Math.max(0, Math.round(vehicle.rangeMiles - Number(remainingMiles)));
@@ -851,7 +1083,6 @@ export const Screen18Navigation: React.FC = () => {
             {routeViewMode === 'BIRD_EYE_MAP' ? (
               <BirdEyeMapViewport
                 defaultView="ROUTE_OVERVIEW"
-                onRouteMetaChange={setLiveRouteMeta}
               />
             ) : (
               <ThreeViewportHost mode={{ kind: 'ROUTE_OVERVIEW' }} />
@@ -860,7 +1091,7 @@ export const Screen18Navigation: React.FC = () => {
             <div className="absolute top-3 left-3 z-10 bg-alumni-rail/92 border border-alumni-cyan/35 rounded-lg px-3 py-2 pointer-events-none">
               <div className="text-[10px] font-mono-num text-alumni-text-muted">DESTINATION</div>
               <div className="font-display text-sm font-bold text-alumni-cyan">
-                {scenarioDef.destinationLabel}
+                {destinationAddress}
               </div>
               <div className="text-[11px] font-mono-num text-alumni-text">
                 {remainingMiles} MI REMAINING · {progressPct}% COMPLETE
@@ -929,6 +1160,10 @@ export const Screen18Navigation: React.FC = () => {
                 </div>
                 <div className="text-[10px] font-mono-num text-alumni-text-secondary mt-0.5 truncate">
                   {routeDurationMins ?? 1} MIN · {remainingMiles} MI LEFT
+                  {liveRouteMeta.staticDurationMillis &&
+                  liveRouteMeta.durationMillis > liveRouteMeta.staticDurationMillis + 60_000
+                    ? ` (+${Math.round((liveRouteMeta.durationMillis - liveRouteMeta.staticDurationMillis) / 60000)}m traffic)`
+                    : ' · Live traffic'}
                 </div>
               </SubCard>
 
@@ -987,15 +1222,15 @@ export const Screen18Navigation: React.FC = () => {
 
           <div className="mb-2.5 p-2.5 rounded-lg border border-alumni-cyan/40 bg-alumni-cyan/8 text-left">
             <div className="font-display text-xs font-bold text-alumni-cyan">
-              OAKLAND MARATHON → SAN FRANCISCO BAY BRIDGE → FISHERMAN&apos;S WHARF
+              1455 MARKET ST → 505 BEACH ST STE 110, SAN FRANCISCO
             </div>
             <div className="text-[10px] text-alumni-text-secondary mt-0.5">
-              I-80 Westbound · 50 MPH · Private Blockchain Map Verified Corridor
+              SF Rush Hour · 25 MPH · Private Blockchain Map Verified Corridor
             </div>
           </div>
 
-          <MetricRow compact label="Origin" value={scenarioDef.originLabel} />
-          <MetricRow compact label="Destination" value={scenarioDef.destinationLabel} tone="cyan" />
+          <MetricRow compact label="Origin" value={originAddress} />
+          <MetricRow compact label="Destination" value={destinationAddress} tone="cyan" />
           <MetricRow
             compact
             label="Distance & Progress"
@@ -1261,6 +1496,19 @@ export const Screen19Parking: React.FC<{
    ========================================================================= */
 export const Screen20Cabin: React.FC = () => {
   const { cabin, setCabin } = useSimulation();
+  const {
+    isPlaying,
+    stationId,
+    activeStation,
+    stations,
+    volume,
+    togglePlay,
+    pause,
+    selectStation,
+    nextStation,
+    prevStation,
+    setVolume,
+  } = useCabinMusic();
 
   return (
     <div className="grid grid-cols-12 gap-4 h-full">
@@ -1338,29 +1586,133 @@ export const Screen20Cabin: React.FC = () => {
         </div>
       </Panel>
 
-      <Panel padding="lg" className="col-span-12 md:col-span-6 flex flex-col justify-between">
+      <Panel padding="lg" className="col-span-12 md:col-span-6 flex flex-col justify-between overflow-y-auto alumni-scroll">
         <div>
           <PanelHeader
             title="AUDIO & AMBIENT CABIN"
-            right={<StatusLabel tone="muted">HONDA PRELUDE</StatusLabel>}
+            right={
+              <StatusLabel tone={isPlaying ? 'nominal' : 'muted'}>
+                {isPlaying ? 'PLAYING' : 'PAUSED'}
+              </StatusLabel>
+            }
           />
-          <div className="mb-4">
-            <div className="text-[10px] font-mono-num text-alumni-text-muted mb-1.5">MEDIA SOURCE</div>
-            <div className="grid grid-cols-1 gap-1.5">
-              {(['ALUMNI Spatial Audio', 'Bluetooth Media', 'Muted'] as const).map((src) => (
+
+          {/* Interactive Cabin Music Deck */}
+          <SubCard className="p-3.5 mb-4 border-alumni-cyan/30">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 font-mono-num text-[10px] font-bold tracking-wider text-alumni-cyan">
+                  <Music className="w-3.5 h-3.5 shrink-0" />
+                  <span>ALUMNI SPATIAL AUDIO</span>
+                </div>
+                <div className="text-sm font-semibold text-alumni-text-strong truncate mt-0.5">
+                  {activeStation.name}
+                </div>
+                <div className="text-[11px] text-alumni-text-secondary truncate">
+                  {activeStation.subtitle} · {activeStation.bpm} BPM
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
-                  key={src}
                   type="button"
-                  onClick={() => setCabin((c) => ({ ...c, audioSource: src }))}
-                  className={`px-3 py-2 rounded-lg border text-left text-xs font-medium cursor-pointer transition-colors ${
-                    cabin.audioSource === src
-                      ? 'bg-alumni-cyan/15 border-alumni-cyan text-alumni-text-strong'
-                      : 'bg-alumni-surface-elevated border-alumni-cyan/20 text-alumni-text-secondary hover:border-alumni-cyan/50'
+                  onClick={prevStation}
+                  aria-label="Previous station"
+                  className="w-8 h-8 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-100 flex items-center justify-center text-neutral-700 cursor-pointer"
+                >
+                  <SkipBack className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={togglePlay}
+                  aria-label={isPlaying ? 'Pause music' : 'Play music'}
+                  className={`h-8 px-3 rounded-lg font-mono-num text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    isPlaying
+                      ? 'bg-neutral-900 text-white hover:bg-neutral-800'
+                      : 'bg-alumni-cyan text-white hover:opacity-90'
                   }`}
                 >
-                  {src}
+                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  {isPlaying ? 'PAUSE' : 'PLAY'}
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={nextStation}
+                  aria-label="Next station"
+                  className="w-8 h-8 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-100 flex items-center justify-center text-neutral-700 cursor-pointer"
+                >
+                  <SkipForward className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Volume slider */}
+            <div className="mt-3 pt-2.5 border-t border-neutral-200/80 flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setVolume(volume > 0 ? 0 : 0.55)}
+                aria-label={volume === 0 ? 'Unmute volume' : 'Mute volume'}
+                className="text-neutral-600 hover:text-neutral-900 cursor-pointer"
+              >
+                {volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(volume * 100)}
+                onChange={(e) => setVolume(Number(e.target.value) / 100)}
+                aria-label="Cabin music volume"
+                className="flex-1 accent-neutral-900 cursor-pointer"
+              />
+              <span className="font-mono-num text-[10px] font-semibold text-neutral-600 w-9 text-right">
+                {Math.round(volume * 100)}%
+              </span>
+            </div>
+          </SubCard>
+
+          <div className="mb-4">
+            <div className="text-[10px] font-mono-num text-alumni-text-muted mb-1.5">
+              SAN FRANCISCO CRUISING STATIONS
+            </div>
+            <div className="grid grid-cols-1 gap-1.5">
+              {stations.map((st) => {
+                const selected = stationId === st.id && cabin.audioSource !== 'Muted';
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => selectStation(st.id, true)}
+                    className={`px-3 py-2 rounded-lg border text-left text-xs font-medium cursor-pointer transition-colors flex items-center justify-between gap-2 ${
+                      selected
+                        ? 'bg-alumni-cyan/15 border-alumni-cyan text-alumni-text-strong'
+                        : 'bg-alumni-surface-elevated border-alumni-cyan/20 text-alumni-text-secondary hover:border-alumni-cyan/50'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate">{st.name}</div>
+                      <div className="text-[10px] opacity-75 truncate">{st.subtitle}</div>
+                    </div>
+                    <span className="font-mono-num text-[10px] shrink-0">
+                      {selected && isPlaying ? 'LIVE' : `${st.bpm} BPM`}
+                    </span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => {
+                  pause();
+                  setCabin((c) => ({ ...c, audioSource: 'Muted' }));
+                }}
+                className={`px-3 py-2 rounded-lg border text-left text-xs font-medium cursor-pointer transition-colors ${
+                  cabin.audioSource === 'Muted'
+                    ? 'bg-alumni-cyan/15 border-alumni-cyan text-alumni-text-strong'
+                    : 'bg-alumni-surface-elevated border-alumni-cyan/20 text-alumni-text-secondary hover:border-alumni-cyan/50'
+                }`}
+              >
+                Muted
+              </button>
             </div>
           </div>
 
@@ -1387,8 +1739,8 @@ export const Screen20Cabin: React.FC = () => {
           </div>
         </div>
 
-        <CalloutBox>
-          Cabin telemetry reflects demonstrative Honda Prelude interior presets while background 3D simulation continues uninterrupted.
+        <CalloutBox className="mt-3">
+          Built-in Web Audio spatial cabin synthesizer keeps playing continuously across Drive, Visualizer, Route, and Cabin screens.
         </CalloutBox>
       </Panel>
     </div>

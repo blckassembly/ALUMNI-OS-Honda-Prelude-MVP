@@ -1,79 +1,44 @@
 import React, { useState } from 'react';
 import { ExternalLink, MapPin, Search } from 'lucide-react';
-import { ActionButton, Panel, PanelHeader, StatusLabel, SubCard } from '../design-system';
-import { useSimulation } from '../context/SimulationContext';
+import { ActionButton, Panel, PanelHeader, StatusLabel } from '../design-system';
 
 interface GroundedPlace {
   title: string;
   uri: string;
-  placeId?: string;
   reviewSnippets: Array<{ content: string; uri?: string }>;
 }
 
-const QUICK_CORRIDOR_QUERIES = [
-  'EV fast chargers near Bay Bridge & Embarcadero',
-  "Parking garages near Fisherman's Wharf",
-  'Traffic & Oakland Marathon detours near Broadway',
-  'Restrooms & coffee stops near Ferry Building',
-];
-
 export const MapsGroundingPanel: React.FC = () => {
-  const { scenarioDef, vehicle } = useSimulation();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState('EV fast chargers or coffee stops near Embarcadero San Francisco');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [answerText, setAnswerText] = useState<string | null>(null);
+  const [answer, setAnswer] = useState<string | null>(null);
   const [places, setPlaces] = useState<GroundedPlace[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
-  const resolveCurrentCoords = (): Promise<{ latitude: number; longitude: number }> => {
-    const progress = Math.min(
-      1,
-      Math.max(0, vehicle.distanceTraveledMeters / Math.max(1, scenarioDef.totalLengthMeters))
-    );
-    // Interpolate along Oakland -> Bay Bridge -> Fisherman's Wharf corridor as fallback
-    const fallbackLat = 37.8051 + (37.808 - 37.8051) * progress;
-    const fallbackLng = -122.2725 + (-122.4177 - -122.2725) * progress;
-
-    return new Promise((resolve) => {
-      if (typeof navigator === 'undefined' || !navigator.geolocation) {
-        resolve({ latitude: fallbackLat, longitude: fallbackLng });
-        return;
-      }
-      navigator.geolocation.getCurrentPosition(
-        (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
-        () => resolve({ latitude: fallbackLat, longitude: fallbackLng }),
-        { timeout: 1500, maximumAge: 30000 }
-      );
-    });
-  };
-
-  const runGroundedSearch = async (searchText: string) => {
-    const trimmed = searchText.trim();
-    if (!trimmed || loading) return;
-
+  const handleQuery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!query.trim()) return;
     setLoading(true);
     setError(null);
-
     try {
-      const coords = await resolveCurrentCoords();
-      const res = await fetch('/api/maps/grounding', {
+      const res = await fetch('/api/gemini/maps-grounding', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query: trimmed,
-          latitude: coords.latitude,
-          longitude: coords.longitude,
-        }),
+        body: JSON.stringify({ query: query.trim() }),
       });
-      const data = await res.json();
-      if (!res.ok || !data?.ok) {
-        setError(data?.error || 'Unable to query Google Maps Grounding.');
-      } else {
-        setAnswerText(data.text || '');
-        setPlaces(Array.isArray(data.places) ? data.places : []);
+      const data = (await res.json()) as {
+        ok: boolean;
+        text?: string;
+        places?: GroundedPlace[];
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error ?? `HTTP ${res.status}`);
       }
+      setAnswer(data.text ?? '');
+      setPlaces(data.places ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Network error calling Google Maps Grounding.');
+      setError(err instanceof Error ? err.message : 'Unable to query corridor places.');
     } finally {
       setLoading(false);
     }
@@ -82,92 +47,60 @@ export const MapsGroundingPanel: React.FC = () => {
   return (
     <Panel className="shrink-0">
       <PanelHeader
-        title="LIVE PLACES & CORRIDOR INTEL"
-        right={<StatusLabel tone="cyan">GOOGLE MAPS GROUNDED</StatusLabel>}
+        title="CORRIDOR PLACES & INTEL"
+        right={<StatusLabel tone="cyan">GEMINI + MAPS</StatusLabel>}
       />
-
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void runGroundedSearch(query);
-        }}
-        className="flex items-center gap-1.5"
-      >
+      <form onSubmit={(e) => void handleQuery(e)} className="flex items-center gap-2">
         <input
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Ask about chargers, parking, traffic along route…"
-          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-alumni-surface border border-alumni-cyan/25 text-xs text-alumni-text-strong placeholder:text-alumni-text-muted focus:outline-none focus:border-alumni-cyan"
+          placeholder="Ask about chargers, coffee, or traffic stops along Market / Embarcadero..."
+          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs text-neutral-900 focus:outline-none focus:border-neutral-700"
         />
-        <ActionButton type="submit" size="sm" variant="primary" disabled={loading || !query.trim()}>
+        <ActionButton type="submit" size="sm" variant="primary" disabled={loading}>
           <Search className="w-3.5 h-3.5" />
-          {loading ? 'ASKING…' : 'ASK'}
+          {loading ? 'SEARCHING' : 'ASK'}
         </ActionButton>
       </form>
 
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        {QUICK_CORRIDOR_QUERIES.map((q) => (
-          <button
-            key={q}
-            type="button"
-            disabled={loading}
-            onClick={() => {
-              setQuery(q);
-              void runGroundedSearch(q);
-            }}
-            className="px-2 py-1 rounded border border-alumni-cyan/25 bg-alumni-surface-elevated text-[10px] font-mono-num text-alumni-text-secondary hover:border-alumni-cyan hover:text-alumni-cyan transition-colors cursor-pointer disabled:opacity-50"
-          >
-            {q}
-          </button>
-        ))}
-      </div>
-
       {error && (
-        <div className="mt-2.5 px-2.5 py-1.5 rounded border border-alumni-critical/40 bg-alumni-critical-bg text-[11px] font-mono-num text-alumni-critical-soft">
+        <div className="mt-2 px-2.5 py-1.5 rounded bg-red-50 border border-red-200 text-[11px] font-mono-num text-red-700">
           {error}
         </div>
       )}
 
-      {answerText && (
-        <SubCard className="mt-2.5 p-2.5">
-          <div className="text-xs text-alumni-text leading-relaxed whitespace-pre-line">
-            {answerText}
-          </div>
+      {answer && (
+        <div className="mt-2.5 text-xs text-neutral-700 leading-relaxed whitespace-pre-line">
+          {answer}
+        </div>
+      )}
 
-          {places.length > 0 && (
-            <div className="mt-2.5 pt-2 border-t border-alumni-cyan/20 space-y-1.5">
-              <div className="text-[10px] font-mono-num tracking-wider text-alumni-text-muted">
-                VERIFIED GOOGLE MAPS SOURCES
-              </div>
-              {places.map((p) => (
-                <div
-                  key={p.uri}
-                  className="p-2 rounded bg-alumni-surface border border-alumni-cyan/20 text-xs"
-                >
-                  <a
-                    href={p.uri}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 font-semibold text-alumni-cyan hover:underline"
-                  >
-                    <MapPin className="w-3.5 h-3.5 shrink-0" />
-                    <span>{p.title}</span>
-                    <ExternalLink className="w-3 h-3 shrink-0" />
-                  </a>
-                  {p.reviewSnippets.map((snip, idx) => (
-                    <div
-                      key={`${p.uri}-snip-${idx}`}
-                      className="mt-1 pl-4 text-[11px] text-alumni-text-secondary italic"
-                    >
-                      &ldquo;{snip.content}&rdquo;
-                    </div>
-                  ))}
+      {places.length > 0 && (
+        <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {places.slice(0, 4).map((p) => (
+            <a
+              key={p.uri}
+              href={p.uri}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg border border-neutral-200 bg-slate-50 hover:border-cyan-600 p-2 flex items-start justify-between gap-2 transition-colors"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1 text-xs font-semibold text-neutral-900 truncate">
+                  <MapPin className="w-3 h-3 text-cyan-700 shrink-0" />
+                  <span className="truncate">{p.title}</span>
                 </div>
-              ))}
-            </div>
-          )}
-        </SubCard>
+                {p.reviewSnippets[0]?.content && (
+                  <p className="text-[10px] text-neutral-500 line-clamp-2 mt-0.5">
+                    {p.reviewSnippets[0].content}
+                  </p>
+                )}
+              </div>
+              <ExternalLink className="w-3 h-3 text-neutral-400 shrink-0 mt-0.5" />
+            </a>
+          ))}
+        </div>
       )}
     </Panel>
   );

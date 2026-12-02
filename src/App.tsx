@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { SimulationProvider, useSimulation } from './context/SimulationContext';
+import { MusicProvider } from './context/MusicContext';
 import { AlumniShell } from './components/AlumniShell';
 import {
   Screen16DriveReady,
@@ -10,12 +11,10 @@ import {
   Screen20Cabin,
 } from './screens/DrivingScreens';
 import {
-  Screen11ConnectedVehicle,
   Screen12Connectivity,
   Screen13PrivacyAndBudget,
   Screen14DataAccessLog,
   Screen15SecuritySoftware,
-  Screen30ConnectedEcosystem,
 } from './screens/ConnectedAndSystemScreens';
 import {
   IdentityAndAccessScreens,
@@ -90,10 +89,6 @@ const ScreenRouter: React.FC = () => {
       setActiveScreen(7);
       return;
     }
-    if (action === 'DEALER' || action === 'DEALERS') {
-      setActiveScreen(9);
-      return;
-    }
     if (action === 'HISTORY') {
       setActiveScreen(8);
       return;
@@ -118,8 +113,6 @@ const ScreenRouter: React.FC = () => {
   let content: React.ReactNode;
   if (activeScreen >= 1 && activeScreen <= 5) {
     content = <PreservedScreen01To05 />;
-  } else if (activeScreen === 11) {
-    content = <Screen11ConnectedVehicle />;
   } else if (activeScreen === 12) {
     content = <Screen12Connectivity />;
   } else if (activeScreen === 13) {
@@ -140,8 +133,6 @@ const ScreenRouter: React.FC = () => {
     content = <Screen20Cabin />;
   } else if (activeScreen >= 21 && activeScreen <= 25) {
     content = <IdentityAndAccessScreens />;
-  } else if (activeScreen === 30) {
-    content = <Screen30ConnectedEcosystem />;
   } else {
     content = <PlaceholderSupportingScreen />;
   }
@@ -188,7 +179,9 @@ export default function App() {
         )}
         <div className="flex-1 min-h-0 overflow-hidden">
           <SimulationProvider>
-            <ScreenRouter />
+            <MusicProvider>
+              <ScreenRouter />
+            </MusicProvider>
           </SimulationProvider>
         </div>
       </div>

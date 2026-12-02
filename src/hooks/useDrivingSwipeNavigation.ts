@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 
-export const DRIVING_SCREEN_SEQUENCE = [16, 17, 18, 19, 20] as const;
+export const DRIVING_SCREEN_SEQUENCE = [16, 17, 18, 19, 20, 21] as const;
 
 export interface UseDrivingSwipeNavigationOptions {
   activeScreen: number;

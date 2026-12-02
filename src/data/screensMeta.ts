@@ -1,17 +1,15 @@
 export type NavRailId =
   | 'OVERVIEW'
   | 'SERVICE'
-  | 'DEALER'
-  | 'CONNECTED'
   | 'PRIVACY'
   | 'SECURITY'
   | 'DRIVE'
+  | 'SETTINGS'
   | 'IDENTITY'
   | 'ACCESS'
   | 'RECOVERY'
   | 'SHARING'
-  | 'FLEET'
-  | 'OEM';
+  | 'FLEET';
 
 export interface NavRailItem {
   id: NavRailId;
@@ -21,19 +19,8 @@ export interface NavRailItem {
 }
 
 export const NAV_RAIL_ITEMS: NavRailItem[] = [
-  { id: 'OVERVIEW', label: 'OVERVIEW', targetScreen: 1, screens: [1, 2, 3, 4, 5] },
-  { id: 'SERVICE', label: 'SERVICE', targetScreen: 6, screens: [6, 7, 8, 10] },
-  { id: 'DEALER', label: 'DEALER', targetScreen: 9, screens: [9] },
-  { id: 'CONNECTED', label: 'CONNECTED', targetScreen: 11, screens: [11, 12] },
-  { id: 'PRIVACY', label: 'PRIVACY', targetScreen: 13, screens: [13, 14] },
-  { id: 'SECURITY', label: 'SECURITY', targetScreen: 15, screens: [15] },
-  { id: 'DRIVE', label: 'DRIVE', targetScreen: 16, screens: [16, 17, 18, 19, 20] },
-  { id: 'IDENTITY', label: 'IDENTITY', targetScreen: 21, screens: [21, 22] },
-  { id: 'ACCESS', label: 'ACCESS', targetScreen: 23, screens: [23, 24, 25] },
-  { id: 'RECOVERY', label: 'RECOVERY', targetScreen: 26, screens: [26] },
-  { id: 'SHARING', label: 'SHARING', targetScreen: 27, screens: [27, 28] },
-  { id: 'FLEET', label: 'FLEET', targetScreen: 29, screens: [29] },
-  { id: 'OEM', label: 'OEM', targetScreen: 30, screens: [30] },
+  { id: 'DRIVE', label: 'DRIVE', targetScreen: 16, screens: [16, 17, 18, 19, 20, 21] },
+  { id: 'SETTINGS', label: 'SETTINGS', targetScreen: 12, screens: [12, 13, 14, 15] },
 ];
 
 export interface ScreenMeta {
@@ -66,8 +53,8 @@ export const SCREENS_META: Record<number, ScreenMeta> = {
     num: 6,
     code: '06',
     title: 'SERVICE STATUS',
-    breadcrumb: 'ALUMNI OS / ECOSYSTEM 02 · OWNERSHIP & SERVICE / 06 SERVICE STATUS',
-    headerActions: ['SCHEDULE', 'HISTORY', 'DEALER'],
+    breadcrumb: 'ALUMNI OS / OWNERSHIP & SERVICE / 06 SERVICE STATUS',
+    headerActions: ['SCHEDULE', 'HISTORY'],
     nextScreen: 7,
     nextLabel: 'DIAGNOSTICS › 07',
     navId: 'SERVICE',
@@ -78,7 +65,7 @@ export const SCREENS_META: Record<number, ScreenMeta> = {
     num: 7,
     code: '07',
     title: 'DIAGNOSTICS',
-    breadcrumb: 'ALUMNI OS / ECOSYSTEM 02 · OWNERSHIP & SERVICE / 07 DIAGNOSTICS',
+    breadcrumb: 'ALUMNI OS / OWNERSHIP & SERVICE / 07 DIAGNOSTICS',
     headerActions: ['RUN SCAN', 'EXPORT'],
     nextScreen: 8,
     nextLabel: 'MAINTENANCE HISTORY › 08',
@@ -90,23 +77,11 @@ export const SCREENS_META: Record<number, ScreenMeta> = {
     num: 8,
     code: '08',
     title: 'MAINTENANCE HISTORY',
-    breadcrumb: 'ALUMNI OS / ECOSYSTEM 02 · OWNERSHIP & SERVICE / 08 MAINTENANCE HISTORY',
+    breadcrumb: 'ALUMNI OS / OWNERSHIP & SERVICE / 08 MAINTENANCE HISTORY',
     headerActions: ['FILTER', 'ADD RECORD'],
-    nextScreen: 9,
-    nextLabel: 'DEALER NETWORK › 09',
-    navId: 'SERVICE',
-    isSimulationScreen: false,
-    isPlaceholderScreen: true,
-  },
-  9: {
-    num: 9,
-    code: '09',
-    title: 'DEALER NETWORK',
-    breadcrumb: 'ALUMNI OS / ECOSYSTEM 02 · OWNERSHIP & SERVICE / 09 DEALER NETWORK',
-    headerActions: ['LOCATE', 'PREFERRED'],
     nextScreen: 10,
     nextLabel: 'SERVICE BOOKING › 10',
-    navId: 'DEALER',
+    navId: 'SERVICE',
     isSimulationScreen: false,
     isPlaceholderScreen: true,
   },
@@ -114,35 +89,23 @@ export const SCREENS_META: Record<number, ScreenMeta> = {
     num: 10,
     code: '10',
     title: 'SERVICE BOOKING',
-    breadcrumb: 'ALUMNI OS / ECOSYSTEM 02 · OWNERSHIP & SERVICE / 10 SERVICE BOOKING',
-    headerActions: ['MY BOOKINGS', 'DEALERS'],
-    nextScreen: 11,
-    nextLabel: 'CONNECTED VEHICLE › 11',
+    breadcrumb: 'ALUMNI OS / OWNERSHIP & SERVICE / 10 SERVICE BOOKING',
+    headerActions: ['MY BOOKINGS'],
+    nextScreen: 12,
+    nextLabel: 'SETTINGS & MUSE API › 12',
     navId: 'SERVICE',
     isSimulationScreen: false,
     isPlaceholderScreen: true,
   },
-  11: {
-    num: 11,
-    code: '11',
-    title: 'CONNECTED VEHICLE',
-    breadcrumb: 'ALUMNI OS / ECOSYSTEM 03 · CONNECTIVITY, PRIVACY & TRUST / 11 CONNECTED VEHICLE',
-    headerActions: ['DIAGNOSTICS', 'ADAPTER'],
-    nextScreen: 12,
-    nextLabel: 'CONNECTIVITY › 12',
-    navId: 'CONNECTED',
-    isSimulationScreen: true,
-    isPlaceholderScreen: false,
-  },
   12: {
     num: 12,
     code: '12',
-    title: 'CONNECTIVITY',
-    breadcrumb: 'ALUMNI OS / ECOSYSTEM 03 · CONNECTIVITY, PRIVACY & TRUST / 12 CONNECTIVITY',
+    title: 'SETTINGS & MUSE API',
+    breadcrumb: 'ALUMNI OS / SETTINGS & MUSE API / 12 MUSE CONNECTION',
     headerActions: ['GATEWAY', 'OFFLINE MODE'],
     nextScreen: 13,
     nextLabel: 'YOUR VEHICLE. YOUR DATA. › 13',
-    navId: 'CONNECTED',
+    navId: 'SETTINGS',
     isSimulationScreen: true,
     isPlaceholderScreen: false,
   },
@@ -237,7 +200,7 @@ export const SCREENS_META: Record<number, ScreenMeta> = {
     breadcrumb: 'ALUMNI OS / ECOSYSTEM 04 · IN-CAR DRIVING EXPERIENCE / 20 CABIN',
     headerActions: ['CLIMATE', 'AUDIO', 'LIGHTING'],
     nextScreen: 21,
-    nextLabel: 'IDENTITY › 21',
+    nextLabel: 'BATTERY STATUS › 21',
     navId: 'DRIVE',
     isSimulationScreen: true,
     isPlaceholderScreen: false,
@@ -245,13 +208,13 @@ export const SCREENS_META: Record<number, ScreenMeta> = {
   21: {
     num: 21,
     code: '21',
-    title: 'IDENTITY',
-    breadcrumb: 'ALUMNI OS / ECOSYSTEM 05 · IDENTITY & ACCESS / 21 IDENTITY',
-    headerActions: ['PROFILE', 'CREDENTIALS'],
-    nextScreen: 22,
-    nextLabel: 'BIOMETRIC SETUP › 22',
-    navId: 'IDENTITY',
-    isSimulationScreen: false,
+    title: 'BATTERY STATUS',
+    breadcrumb: 'ALUMNI OS / ECOSYSTEM 04 · IN-CAR DRIVING EXPERIENCE / 21 BATTERY STATUS',
+    headerActions: ['CHARGE LIMIT', 'ECO MODE'],
+    nextScreen: 16,
+    nextLabel: 'DRIVE READY › 16',
+    navId: 'DRIVE',
+    isSimulationScreen: true,
     isPlaceholderScreen: false,
   },
   22: {
@@ -344,23 +307,11 @@ export const SCREENS_META: Record<number, ScreenMeta> = {
     title: 'FLEET MANAGEMENT',
     breadcrumb: 'ALUMNI OS / ECOSYSTEM 06 · RECOVERY, SHARING & FLEET / 29 FLEET MANAGEMENT',
     headerActions: ['VEHICLES', 'DISPATCH'],
-    nextScreen: 30,
-    nextLabel: 'CONNECTED ECOSYSTEM › 30',
+    nextScreen: 16,
+    nextLabel: 'DRIVE READY › 16',
     navId: 'FLEET',
     isSimulationScreen: false,
     isPlaceholderScreen: true,
-  },
-  30: {
-    num: 30,
-    code: '30',
-    title: 'CONNECTED ECOSYSTEM',
-    breadcrumb: 'ALUMNI OS / ECOSYSTEM 07 · FEDERATED OEM ARCHITECTURE / 30 CONNECTED ECOSYSTEM',
-    headerActions: ['DOMAINS', 'AUTHORIZATION', 'AUDIT'],
-    nextScreen: 1,
-    nextLabel: 'RETURN TO VEHICLE OVERVIEW › 01',
-    navId: 'OEM',
-    isSimulationScreen: true,
-    isPlaceholderScreen: false,
   },
 };
 

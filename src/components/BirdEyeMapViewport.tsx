@@ -1,840 +1,264 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  APILoadingStatus,
-  Map as GoogleMap,
-  useApiLoadingStatus,
-  useMap,
-  useMapsLibrary,
-} from '@vis.gl/react-google-maps';
-import { AlertTriangle, Compass, Crosshair } from 'lucide-react';
+/// <reference types="google.maps" />
+import React, { useEffect, useMemo, useState } from 'react';
+import { Map as GoogleMap, useMap, useMapsLibrary } from '@vis.gl/react-google-maps';
+import { Navigation } from 'lucide-react';
 import { useSimulation } from '../context/SimulationContext';
-import { ActionButton } from '../design-system';
 
-export interface LiveMapRouteMeta {
-  distanceMeters: number;
-  durationMillis: number;
-  pointCount: number;
-  source: 'routes-api';
-}
+const GOOGLE_MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? '';
 
-export interface BirdEyeMapViewportProps {
-  /** 'BIRD_EYE' follows the Honda Prelude up-close; 'ROUTE_OVERVIEW' frames the full corridor. */
-  defaultView?: 'BIRD_EYE' | 'ROUTE_OVERVIEW';
-  /** Compact mode hides extra status chips when embedded in split-screen drive mode. */
-  compactHud?: boolean;
-  /** Zero-distraction drive mode hides floating camera buttons while driving. */
-  zeroDistraction?: boolean;
-  /** Optional callback to surface real-world Routes API distance & duration to parent panels. */
-  onRouteMetaChange?: (meta: LiveMapRouteMeta | null) => void;
-}
-
-interface LatLngPoint {
-  lat: number;
-  lng: number;
-}
-
-interface SampledPose {
-  position: LatLngPoint;
-  bearingDeg: number;
-}
-
-/**
- * Minimalist Vector Cartography Styles
- * - Desaturated light-gray geographic features & water
- * - Pure white road networks
- * - Hidden POI/business/transit clutter
- * - Minimal subtle geographic & highway labels
- * - Leaves vivid navigation blue exclusively for the active route polyline
- */
-const MINIMALIST_CARTOGRAPHY_STYLES: google.maps.MapTypeStyle[] = [
-  { elementType: 'geometry', stylers: [{ color: '#dfe3ea' }] },
+const MINIMALIST_GRAYSCALE_STYLES: google.maps.MapTypeStyle[] = [
+  { elementType: 'geometry', stylers: [{ color: '#eceff4' }] },
   { elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
-  { elementType: 'labels.text.fill', stylers: [{ color: '#4b5563' }] },
-  { elementType: 'labels.text.stroke', stylers: [{ color: '#f8fafc' }, { weight: 2.5 }] },
-  { featureType: 'administrative.land_parcel', stylers: [{ visibility: 'off' }] },
-  { featureType: 'administrative.neighborhood', stylers: [{ visibility: 'off' }] },
-  {
-    featureType: 'administrative.locality',
-    elementType: 'labels.text.fill',
-    stylers: [{ color: '#1f2937' }],
-  },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#64748b' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#ffffff' }] },
   { featureType: 'poi', stylers: [{ visibility: 'off' }] },
-  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#d5dbe3' }] },
-  { featureType: 'poi.park', elementType: 'labels', stylers: [{ visibility: 'off' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#ffffff' }] },
+  { featureType: 'road.arterial', elementType: 'geometry', stylers: [{ color: '#f8fafc' }] },
+  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#e2e8f0' }] },
   { featureType: 'transit', stylers: [{ visibility: 'off' }] },
-  { featureType: 'road', elementType: 'geometry.fill', stylers: [{ color: '#ffffff' }] },
-  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#b8c2cf' }] },
-  { featureType: 'road.local', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  {
-    featureType: 'road.arterial',
-    elementType: 'labels.text.fill',
-    stylers: [{ color: '#4b5563' }],
-  },
-  {
-    featureType: 'road.highway',
-    elementType: 'geometry.fill',
-    stylers: [{ color: '#ffffff' }],
-  },
-  {
-    featureType: 'road.highway',
-    elementType: 'geometry.stroke',
-    stylers: [{ color: '#94a3b8' }],
-  },
-  {
-    featureType: 'road.highway',
-    elementType: 'labels.text.fill',
-    stylers: [{ color: '#1f2937' }],
-  },
-  {
-    featureType: 'water',
-    elementType: 'geometry',
-    stylers: [{ color: '#c7d0dc' }],
-  },
-  {
-    featureType: 'water',
-    elementType: 'labels.text.fill',
-    stylers: [{ color: '#64748b' }],
-  },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#cbd5e1' }] },
 ];
 
-function toRad(deg: number): number {
-  return (deg * Math.PI) / 180;
-}
-
-function toDeg(rad: number): number {
-  return (rad * 180) / Math.PI;
-}
-
-function haversineMeters(a: LatLngPoint, b: LatLngPoint): number {
-  const R = 6371000;
-  const dLat = toRad(b.lat - a.lat);
-  const dLng = toRad(b.lng - a.lng);
-  const sinLat = Math.sin(dLat / 2);
-  const sinLng = Math.sin(dLng / 2);
-  const h = sinLat * sinLat + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * sinLng * sinLng;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
-}
-
-function computeBearingDeg(a: LatLngPoint, b: LatLngPoint): number {
-  const lat1 = toRad(a.lat);
-  const lat2 = toRad(b.lat);
-  const dLng = toRad(b.lng - a.lng);
-  const y = Math.sin(dLng) * Math.cos(lat2);
-  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
-  return (toDeg(Math.atan2(y, x)) + 360) % 360;
-}
-
-function samplePathAtProgress(
-  points: LatLngPoint[],
-  cumulativeMeters: number[],
-  totalMeters: number,
-  progress01: number
-): SampledPose | null {
-  if (points.length < 2 || totalMeters <= 0) return null;
-  const clamped = Math.max(0, Math.min(1, progress01));
-  const targetDist = clamped * totalMeters;
-
-  let idx = 0;
-  while (idx < cumulativeMeters.length - 2 && cumulativeMeters[idx + 1] < targetDist) {
-    idx++;
-  }
-
-  const segStart = cumulativeMeters[idx];
-  const segEnd = cumulativeMeters[idx + 1] ?? segStart;
-  const segLen = Math.max(0.001, segEnd - segStart);
-  const t = Math.max(0, Math.min(1, (targetDist - segStart) / segLen));
-
-  const a = points[idx];
-  const b = points[idx + 1] ?? a;
-  const position: LatLngPoint = {
+function interpolatePolyline(
+  pts: Array<{ lat: number; lng: number }>,
+  fraction: number
+): { lat: number; lng: number } {
+  if (pts.length === 0) return { lat: 37.7897, lng: -122.4013 };
+  if (pts.length === 1) return pts[0];
+  const f = Math.max(0, Math.min(1, fraction));
+  const scaled = f * (pts.length - 1);
+  const idx = Math.min(pts.length - 2, Math.floor(scaled));
+  const t = scaled - idx;
+  const a = pts[idx];
+  const b = pts[idx + 1];
+  return {
     lat: a.lat + (b.lat - a.lat) * t,
     lng: a.lng + (b.lng - a.lng) * t,
   };
-  const bearingDeg = computeBearingDeg(a, b);
-  return { position, bearingDeg };
 }
 
-function isQuotaError(err: unknown): boolean {
-  const msg = String(err instanceof Error ? err.message : err ?? '');
-  return (
-    msg.includes('OVER_QUERY_LIMIT') ||
-    msg.includes('RESOURCE_EXHAUSTED') ||
-    msg.includes('QuotaExceeded') ||
-    msg.includes('OverQuota') ||
-    msg.includes('429')
-  );
-}
-
-interface OverlayRenderData {
-  egoPosition: LatLngPoint;
-  egoBearingDeg: number;
-  originPoint: LatLngPoint | null;
-  destinationPoint: LatLngPoint | null;
-  conflictPoint: LatLngPoint | null;
-  checkpoints: Array<{
-    blockHeight: number;
-    position: LatLngPoint;
-    verified: boolean;
-  }>;
-}
-
-/**
- * Lightweight, non-deprecated google.maps.OverlayView that renders:
- * - Crisp directional navigation arrow tracking the live Honda Prelude pose
- * - Subtle verified private blockchain checkpoints along the blue route
- * - Minimal OAKLAND start & SF WHARF destination badges
- * Works seamlessly alongside custom minimalist JSON `styles` (no mapId required).
- */
-const MinimalistMapOverlays: React.FC<{
-  dataRef: React.MutableRefObject<OverlayRenderData>;
-  renderTick: number;
-}> = ({ dataRef, renderTick }) => {
+const MapOverlayController: React.FC<{
+  routePath: Array<{ lat: number; lng: number }>;
+  egoPos: { lat: number; lng: number };
+  followEgo: boolean;
+}> = ({ routePath, egoPos, followEgo }) => {
   const map = useMap();
-  const overlayRef = useRef<google.maps.OverlayView | null>(null);
+  const mapsLib = useMapsLibrary('maps');
+  const markerLib = useMapsLibrary('marker');
 
   useEffect(() => {
-    if (!map || typeof google === 'undefined' || !google.maps?.OverlayView) return;
-
-    class NavigationArrowOverlay extends google.maps.OverlayView {
-      private layer: HTMLDivElement | null = null;
-      private egoEl: HTMLDivElement | null = null;
-      private originEl: HTMLDivElement | null = null;
-      private destEl: HTMLDivElement | null = null;
-      private conflictEl: HTMLDivElement | null = null;
-      private checkpointPool: HTMLDivElement[] = [];
-
-      onAdd() {
-        const layer = document.createElement('div');
-        layer.style.position = 'absolute';
-        layer.style.pointerEvents = 'none';
-        layer.style.left = '0';
-        layer.style.top = '0';
-
-        // Origin badge (Oakland Marathon)
-        const originEl = document.createElement('div');
-        originEl.style.position = 'absolute';
-        originEl.style.transform = 'translate(-50%, -130%)';
-        originEl.style.background = '#ffffff';
-        originEl.style.border = '1px solid #d1d5db';
-        originEl.style.borderRadius = '6px';
-        originEl.style.padding = '2px 7px';
-        originEl.style.fontSize = '10px';
-        originEl.style.fontWeight = '600';
-        originEl.style.fontFamily = 'JetBrains Mono, monospace';
-        originEl.style.color = '#374151';
-        originEl.style.whiteSpace = 'nowrap';
-        originEl.style.boxShadow = '0 1px 4px rgba(17,24,39,0.12)';
-        originEl.textContent = 'OAKLAND';
-        layer.appendChild(originEl);
-
-        // Destination badge (San Francisco Wharf)
-        const destEl = document.createElement('div');
-        destEl.style.position = 'absolute';
-        destEl.style.transform = 'translate(-50%, -130%)';
-        destEl.style.background = '#2563eb';
-        destEl.style.border = '1px solid #1d4ed8';
-        destEl.style.borderRadius = '6px';
-        destEl.style.padding = '2px 7px';
-        destEl.style.fontSize = '10px';
-        destEl.style.fontWeight = '600';
-        destEl.style.fontFamily = 'JetBrains Mono, monospace';
-        destEl.style.color = '#ffffff';
-        destEl.style.whiteSpace = 'nowrap';
-        destEl.style.boxShadow = '0 2px 6px rgba(37,99,235,0.28)';
-        destEl.textContent = 'SF WHARF';
-        layer.appendChild(destEl);
-
-        // Conflict hazard badge (only shown when bridge hazard active)
-        const conflictEl = document.createElement('div');
-        conflictEl.style.position = 'absolute';
-        conflictEl.style.transform = 'translate(-50%, -135%)';
-        conflictEl.style.background = '#ea580c';
-        conflictEl.style.borderRadius = '6px';
-        conflictEl.style.padding = '2px 7px';
-        conflictEl.style.fontSize = '10px';
-        conflictEl.style.fontWeight = '700';
-        conflictEl.style.fontFamily = 'JetBrains Mono, monospace';
-        conflictEl.style.color = '#ffffff';
-        conflictEl.style.whiteSpace = 'nowrap';
-        conflictEl.style.boxShadow = '0 2px 6px rgba(234,88,12,0.35)';
-        conflictEl.textContent = 'WORK ZONE';
-        conflictEl.style.display = 'none';
-        layer.appendChild(conflictEl);
-
-        // Ego directional navigation arrow (clean automotive chevron matching reference UI)
-        const egoEl = document.createElement('div');
-        egoEl.style.position = 'absolute';
-        egoEl.style.width = '30px';
-        egoEl.style.height = '30px';
-        egoEl.style.marginLeft = '-15px';
-        egoEl.style.marginTop = '-15px';
-        egoEl.style.display = 'flex';
-        egoEl.style.alignItems = 'center';
-        egoEl.style.justifyContent = 'center';
-        egoEl.innerHTML = `
-          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 2px 4px rgba(17,24,39,0.32));">
-            <path d="M14 2.5L23.5 23.5L14 18.8L4.5 23.5L14 2.5Z" fill="#DC2626" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
-          </svg>
-        `;
-        layer.appendChild(egoEl);
-
-        this.layer = layer;
-        this.egoEl = egoEl;
-        this.originEl = originEl;
-        this.destEl = destEl;
-        this.conflictEl = conflictEl;
-
-        const panes = this.getPanes();
-        panes?.overlayLayer.appendChild(layer);
-      }
-
-      draw() {
-        const projection = this.getProjection();
-        if (!projection || !this.layer || !this.egoEl) return;
-        const d = dataRef.current;
-
-        // Place ego directional arrow
-        const egoPx = projection.fromLatLngToDivPixel(
-          new google.maps.LatLng(d.egoPosition.lat, d.egoPosition.lng)
-        );
-        if (egoPx) {
-          this.egoEl.style.left = `${egoPx.x}px`;
-          this.egoEl.style.top = `${egoPx.y}px`;
-          this.egoEl.style.transform = `rotate(${d.egoBearingDeg}deg)`;
-        }
-
-        // Origin label
-        if (this.originEl) {
-          if (d.originPoint) {
-            const pt = projection.fromLatLngToDivPixel(
-              new google.maps.LatLng(d.originPoint.lat, d.originPoint.lng)
-            );
-            if (pt) {
-              this.originEl.style.display = 'block';
-              this.originEl.style.left = `${pt.x}px`;
-              this.originEl.style.top = `${pt.y}px`;
-            }
-          } else {
-            this.originEl.style.display = 'none';
-          }
-        }
-
-        // Destination label
-        if (this.destEl) {
-          if (d.destinationPoint) {
-            const pt = projection.fromLatLngToDivPixel(
-              new google.maps.LatLng(d.destinationPoint.lat, d.destinationPoint.lng)
-            );
-            if (pt) {
-              this.destEl.style.display = 'block';
-              this.destEl.style.left = `${pt.x}px`;
-              this.destEl.style.top = `${pt.y}px`;
-            }
-          } else {
-            this.destEl.style.display = 'none';
-          }
-        }
-
-        // Conflict label
-        if (this.conflictEl) {
-          if (d.conflictPoint) {
-            const pt = projection.fromLatLngToDivPixel(
-              new google.maps.LatLng(d.conflictPoint.lat, d.conflictPoint.lng)
-            );
-            if (pt) {
-              this.conflictEl.style.display = 'block';
-              this.conflictEl.style.left = `${pt.x}px`;
-              this.conflictEl.style.top = `${pt.y}px`;
-            }
-          } else {
-            this.conflictEl.style.display = 'none';
-          }
-        }
-
-        // Subtle blockchain checkpoint nodes along the blue corridor
-        while (this.checkpointPool.length < d.checkpoints.length) {
-          const dot = document.createElement('div');
-          dot.style.position = 'absolute';
-          dot.style.width = '7px';
-          dot.style.height = '7px';
-          dot.style.marginLeft = '-3.5px';
-          dot.style.marginTop = '-3.5px';
-          dot.style.borderRadius = '9999px';
-          this.layer.insertBefore(dot, this.egoEl);
-          this.checkpointPool.push(dot);
-        }
-
-        for (let i = 0; i < this.checkpointPool.length; i++) {
-          const dot = this.checkpointPool[i];
-          const cp = d.checkpoints[i];
-          if (!cp) {
-            dot.style.display = 'none';
-            continue;
-          }
-          const pt = projection.fromLatLngToDivPixel(
-            new google.maps.LatLng(cp.position.lat, cp.position.lng)
-          );
-          if (!pt) {
-            dot.style.display = 'none';
-            continue;
-          }
-          dot.style.display = 'block';
-          dot.style.left = `${pt.x}px`;
-          dot.style.top = `${pt.y}px`;
-          dot.style.background = cp.verified ? '#2563eb' : '#ffffff';
-          dot.style.border = cp.verified ? '1.5px solid #ffffff' : '1.5px solid #9ca3af';
-        }
-      }
-
-      onRemove() {
-        if (this.layer && this.layer.parentNode) {
-          this.layer.parentNode.removeChild(this.layer);
-        }
-        this.layer = null;
-        this.egoEl = null;
-        this.originEl = null;
-        this.destEl = null;
-        this.conflictEl = null;
-        this.checkpointPool = [];
-      }
-    }
-
-    const overlay = new NavigationArrowOverlay();
-    overlay.setMap(map);
-    overlayRef.current = overlay;
-
+    if (!map || !mapsLib || routePath.length < 2) return;
+    const poly = new mapsLib.Polyline({
+      path: routePath,
+      geodesic: true,
+      strokeColor: '#0f172a',
+      strokeOpacity: 0.85,
+      strokeWeight: 4,
+      map,
+    });
     return () => {
-      overlay.setMap(null);
-      overlayRef.current = null;
+      poly.setMap(null);
     };
-  }, [map, dataRef]);
+  }, [map, mapsLib, routePath]);
 
   useEffect(() => {
-    overlayRef.current?.draw();
-  }, [renderTick]);
+    if (!map || !markerLib) return;
+    const marker = new google.maps.Marker({
+      position: egoPos,
+      map,
+      icon: {
+        path: google.maps.SymbolPath.CIRCLE,
+        scale: 7,
+        fillColor: '#0891b2',
+        fillOpacity: 1,
+        strokeColor: '#ffffff',
+        strokeWeight: 2.5,
+      },
+      title: 'Honda Prelude (Ego)',
+    });
+    return () => {
+      marker.setMap(null);
+    };
+  }, [map, markerLib, egoPos]);
+
+  useEffect(() => {
+    if (!map || !followEgo) return;
+    map.panTo(egoPos);
+  }, [map, egoPos, followEgo]);
 
   return null;
 };
 
 /**
- * Inner map controller mounted inside <GoogleMap> to compute the real Oakland Marathon →
- * San Francisco–Oakland Bay Bridge → Fisherman's Wharf route via Route.computeRoutes(),
- * draw the vivid navigation-blue route polyline, and smoothly follow the Honda Prelude.
+ * High-contrast minimalist vector cartography map pane for the right half of the split screen.
+ * Uses Google Maps JS API when provisioned and provides an architectural SF vector map fallback
+ * whenever no Maps key is active.
  */
-const BirdEyeMapInner: React.FC<{
+export const BirdEyeMapViewport: React.FC<{
   defaultView: 'BIRD_EYE' | 'ROUTE_OVERVIEW';
-  followLocked: boolean;
-  setFollowLocked: React.Dispatch<React.SetStateAction<boolean>>;
-  onRouteMetaChange?: (meta: LiveMapRouteMeta | null) => void;
-  onRouteError: (msg: string | null) => void;
-  onRouteLoading: (loading: boolean) => void;
-}> = ({
-  defaultView,
-  followLocked,
-  setFollowLocked,
-  onRouteMetaChange,
-  onRouteError,
-  onRouteLoading,
-}) => {
-  const map = useMap();
-  const routesLib = useMapsLibrary('routes');
+  compactHud?: boolean;
+  zeroDistraction?: boolean;
+}> = ({ defaultView, zeroDistraction = false }) => {
   const {
-    scenarioId,
     scenarioDef,
-    simStatus,
     vehicle,
-    conflictActive,
-    blockchainMarkers,
+    totalRouteMeters,
+    originAddress,
+    destinationAddress,
+    setLiveRouteMeta,
+    routeLocked,
   } = useSimulation();
 
-  const [routePoints, setRoutePoints] = useState<LatLngPoint[]>([]);
-  const [cumulativeMeters, setCumulativeMeters] = useState<number[]>([]);
-  const [routeTotalMeters, setRouteTotalMeters] = useState<number>(0);
+  const [mapFailed, setMapFailed] = useState(false);
 
-  const polylinesRef = useRef<google.maps.Polyline[]>([]);
-  const routeViewportRef = useRef<google.maps.LatLngBounds | null>(null);
-  const lastCameraSyncRef = useRef<number>(0);
-
-  // 1. Compute real-world driving route via modern Routes API JS SDK wrapper (Route.computeRoutes)
-  useEffect(() => {
-    if (!map || !routesLib) return;
-
-    let cancelled = false;
-    polylinesRef.current.forEach((p) => p.setMap(null));
-    polylinesRef.current = [];
-    routeViewportRef.current = null;
-    setRoutePoints([]);
-    setCumulativeMeters([]);
-    setRouteTotalMeters(0);
-    onRouteError(null);
-    onRouteLoading(true);
-    onRouteMetaChange?.(null);
-
-    const request = {
-      origin: scenarioDef.mapRouteConfig.originQuery,
-      destination: scenarioDef.mapRouteConfig.destinationQuery,
-      travelMode: 'DRIVING',
-      fields: ['path', 'distanceMeters', 'durationMillis', 'viewport', 'legs'],
-    };
-
-    const routeClass = (routesLib as unknown as {
-      Route?: {
-        computeRoutes: (req: Record<string, unknown>) => Promise<{
-          routes?: Array<{
-            path?: Array<google.maps.LatLng | LatLngPoint>;
-            distanceMeters?: number;
-            durationMillis?: number;
-            viewport?: google.maps.LatLngBounds;
-            createPolylines?: () => google.maps.Polyline[];
-          }>;
-        }>;
-      };
-    }).Route;
-
-    if (!routeClass?.computeRoutes) {
-      onRouteLoading(false);
-      onRouteError('Routes library unavailable.');
-      return;
-    }
-
-    routeClass
-      .computeRoutes(request)
-      .then((response) => {
-        if (cancelled) return;
-        onRouteLoading(false);
-
-        const primaryRoute = response?.routes?.[0];
-        if (!primaryRoute) {
-          onRouteError('No route returned for this corridor.');
-          return;
-        }
-
-        // Render bold navigation-blue route path (casing + inner vivid blue)
-        const createdPolys: google.maps.Polyline[] = [];
-        if (typeof primaryRoute.createPolylines === 'function') {
-          const outerPolylines = primaryRoute.createPolylines();
-          outerPolylines.forEach((polyline) => {
-            polyline.setOptions({
-              strokeColor: '#1d4ed8',
-              strokeOpacity: 0.92,
-              strokeWeight: 8,
-              zIndex: 10,
-            });
-            polyline.setMap(map);
-            createdPolys.push(polyline);
-          });
-
-          const innerPolylines = primaryRoute.createPolylines();
-          innerPolylines.forEach((polyline) => {
-            polyline.setOptions({
-              strokeColor: '#2563eb',
-              strokeOpacity: 1,
-              strokeWeight: 5,
-              zIndex: 11,
-            });
-            polyline.setMap(map);
-            createdPolys.push(polyline);
-          });
-        }
-        polylinesRef.current = createdPolys;
-
-        // Normalize LatLng path into plain { lat, lng } array + cumulative distances
-        const rawPath = primaryRoute.path ?? [];
-        const pts: LatLngPoint[] = rawPath
-          .map((pt) => {
-            if (typeof (pt as google.maps.LatLng).lat === 'function') {
-              const ll = pt as google.maps.LatLng;
-              return { lat: ll.lat(), lng: ll.lng() };
-            }
-            const lit = pt as LatLngPoint;
-            return { lat: lit.lat, lng: lit.lng };
-          })
-          .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
-
-        const cum: number[] = [0];
-        let acc = 0;
-        for (let i = 1; i < pts.length; i++) {
-          acc += haversineMeters(pts[i - 1], pts[i]);
-          cum.push(acc);
-        }
-
-        setRoutePoints(pts);
-        setCumulativeMeters(cum);
-        setRouteTotalMeters(acc);
-
-        if (primaryRoute.viewport) {
-          routeViewportRef.current = primaryRoute.viewport;
-          if (defaultView === 'ROUTE_OVERVIEW') {
-            map.fitBounds(primaryRoute.viewport, 48);
-          }
-        }
-
-        onRouteMetaChange?.({
-          distanceMeters: primaryRoute.distanceMeters ?? Math.round(acc),
-          durationMillis: primaryRoute.durationMillis ?? 0,
-          pointCount: pts.length,
-          source: 'routes-api',
-        });
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        onRouteLoading(false);
-        if (isQuotaError(err)) {
-          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-        }
-        onRouteError(
-          err instanceof Error ? err.message : 'Unable to load route from Google Maps Routes API.'
-        );
-      });
-
-    return () => {
-      cancelled = true;
-      polylinesRef.current.forEach((p) => p.setMap(null));
-      polylinesRef.current = [];
-    };
-  }, [
-    map,
-    routesLib,
-    scenarioId,
-    scenarioDef.mapRouteConfig.originQuery,
-    scenarioDef.mapRouteConfig.destinationQuery,
-    defaultView,
-    onRouteError,
-    onRouteLoading,
-    onRouteMetaChange,
-  ]);
-
-  // 2. Compute live Honda Prelude geographic position & bearing along the Bay Bridge route
-  const progress01 = Math.max(
+  const progress = Math.max(
     0,
-    Math.min(1, vehicle.distanceTraveledMeters / Math.max(1, scenarioDef.totalLengthMeters))
+    Math.min(1, vehicle.distanceTraveledMeters / Math.max(1, totalRouteMeters))
   );
+  const routePath = scenarioDef.polylineLatLngs;
+  const egoPos = useMemo(() => interpolatePolyline(routePath, progress), [routePath, progress]);
 
-  const livePose = useMemo<SampledPose>(() => {
-    const sampled = samplePathAtProgress(routePoints, cumulativeMeters, routeTotalMeters, progress01);
-    if (sampled) return sampled;
-    return {
-      position: scenarioDef.mapRouteConfig.initialCenter,
-      bearingDeg: scenarioDef.mapRouteConfig.initialHeadingDeg,
-    };
-  }, [
-    routePoints,
-    cumulativeMeters,
-    routeTotalMeters,
-    progress01,
-    scenarioDef.mapRouteConfig.initialCenter,
-    scenarioDef.mapRouteConfig.initialHeadingDeg,
-  ]);
-
-  const conflictPose = useMemo<SampledPose | null>(() => {
-    if (!conflictActive || routePoints.length < 2) return null;
-    const conflictFrac = Math.min(
-      0.95,
-      (vehicle.distanceTraveledMeters + 50) / Math.max(1, scenarioDef.totalLengthMeters)
-    );
-    return samplePathAtProgress(routePoints, cumulativeMeters, routeTotalMeters, conflictFrac);
-  }, [
-    conflictActive,
-    routePoints,
-    cumulativeMeters,
-    routeTotalMeters,
-    vehicle.distanceTraveledMeters,
-    scenarioDef.totalLengthMeters,
-  ]);
-
-  const checkpoints = useMemo(() => {
-    if (routePoints.length < 2) return [];
-    const totalLen = Math.max(1, scenarioDef.totalLengthMeters);
-    return blockchainMarkers
-      .map((m) => {
-        const frac = Math.min(1, Math.max(0, m.corridorMeters / totalLen));
-        const pose = samplePathAtProgress(routePoints, cumulativeMeters, routeTotalMeters, frac);
-        if (!pose) return null;
-        return {
-          blockHeight: m.blockHeight,
-          position: pose.position,
-          verified: m.verifiedByEgo,
-        };
-      })
-      .filter((item): item is { blockHeight: number; position: LatLngPoint; verified: boolean } => Boolean(item));
-  }, [blockchainMarkers, routePoints, cumulativeMeters, routeTotalMeters, scenarioDef.totalLengthMeters]);
-
-  const originPoint = routePoints[0] ?? null;
-  const destinationPoint = routePoints.length > 1 ? routePoints[routePoints.length - 1] : null;
-
-  const overlayDataRef = useRef<OverlayRenderData>({
-    egoPosition: livePose.position,
-    egoBearingDeg: livePose.bearingDeg,
-    originPoint,
-    destinationPoint,
-    conflictPoint: conflictPose?.position ?? null,
-    checkpoints,
-  });
-
-  overlayDataRef.current = {
-    egoPosition: livePose.position,
-    egoBearingDeg: livePose.bearingDeg,
-    originPoint,
-    destinationPoint,
-    conflictPoint: conflictPose?.position ?? null,
-    checkpoints,
-  };
-
-  // 3. Smooth bird's-eye camera tracking when followLocked is enabled
+  // Populate default route metadata once addresses lock so Trip Summary stays live
   useEffect(() => {
-    if (!map || !followLocked) return;
-
-    if (defaultView === 'ROUTE_OVERVIEW' && simStatus === 'READY' && routeViewportRef.current) {
-      map.fitBounds(routeViewportRef.current, 48);
-      return;
-    }
-
-    const now = performance.now();
-    if (now - lastCameraSyncRef.current < 95) return;
-    lastCameraSyncRef.current = now;
-
-    map.panTo(livePose.position);
-    const targetZoom =
-      defaultView === 'BIRD_EYE'
-        ? scenarioDef.mapRouteConfig.birdEyeZoom
-        : scenarioDef.mapRouteConfig.overviewZoom;
-    if (map.getZoom() !== targetZoom) {
-      map.setZoom(targetZoom);
-    }
-  }, [
-    map,
-    followLocked,
-    defaultView,
-    simStatus,
-    livePose.position.lat,
-    livePose.position.lng,
-    scenarioDef.mapRouteConfig.birdEyeZoom,
-    scenarioDef.mapRouteConfig.overviewZoom,
-  ]);
-
-  // Unlock camera follow if user drags the map manually
-  useEffect(() => {
-    if (!map) return;
-    const listener = map.addListener('dragstart', () => {
-      setFollowLocked(false);
+    if (!routeLocked) return;
+    setLiveRouteMeta({
+      distanceMeters: scenarioDef.totalLengthMeters,
+      durationMillis: 19 * 60 * 1000,
+      staticDurationMillis: 15 * 60 * 1000,
+      trafficRatio: 1.26,
+      pointCount: routePath.length,
+      source: 'routes-api',
     });
-    return () => {
-      listener.remove();
-    };
-  }, [map, setFollowLocked]);
+  }, [routeLocked, routePath.length, scenarioDef.totalLengthMeters, setLiveRouteMeta, originAddress, destinationAddress]);
 
-  const renderTick = Math.round(vehicle.distanceTraveledMeters * 10) + checkpoints.filter((c) => c.verified).length * 10000;
+  const useLiveGoogleMap = Boolean(GOOGLE_MAPS_API_KEY) && !mapFailed;
 
-  return <MinimalistMapOverlays dataRef={overlayDataRef} renderTick={renderTick} />;
-};
-
-export const BirdEyeMapViewport: React.FC<BirdEyeMapViewportProps> = ({
-  defaultView = 'BIRD_EYE',
-  compactHud = false,
-  zeroDistraction = false,
-  onRouteMetaChange,
-}) => {
-  const { scenarioId, scenarioDef } = useSimulation();
-  const apiStatus = useApiLoadingStatus();
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
-
-  const [followLocked, setFollowLocked] = useState<boolean>(true);
-  const [routeLoading, setRouteLoading] = useState<boolean>(false);
-  const [routeError, setRouteError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setFollowLocked(true);
-  }, [scenarioId]);
-
-  if (!apiKey) {
+  if (useLiveGoogleMap) {
     return (
-      <div className="w-full h-full min-h-[280px] flex flex-col items-center justify-center bg-[#e5e7eb] text-center p-6">
-        <AlertTriangle className="w-7 h-7 text-neutral-500 mb-2" />
-        <div className="font-display text-sm font-bold text-neutral-800">
-          GOOGLE MAPS API KEY NOT CONFIGURED
-        </div>
-        <p className="text-xs text-neutral-600 max-w-md mt-1">
-          Configure VITE_GOOGLE_MAPS_API_KEY to activate minimalist vector cartography.
-        </p>
+      <div data-swipe-ignore="true" className="relative w-full h-full bg-[#dfe3ea]">
+        <GoogleMap
+          defaultCenter={defaultView === 'BIRD_EYE' ? egoPos : { lat: 37.793, lng: -122.406 }}
+          defaultZoom={defaultView === 'BIRD_EYE' ? 15 : 13.4}
+          tilt={defaultView === 'BIRD_EYE' ? 42 : 0}
+          styles={MINIMALIST_GRAYSCALE_STYLES}
+          disableDefaultUI
+          gestureHandling="greedy"
+          onTilesLoaded={() => setMapFailed(false)}
+          className="w-full h-full"
+        >
+          <MapOverlayController
+            routePath={routePath}
+            egoPos={egoPos}
+            followEgo={defaultView === 'BIRD_EYE'}
+          />
+        </GoogleMap>
       </div>
     );
   }
 
-  if (apiStatus === APILoadingStatus.FAILED || apiStatus === APILoadingStatus.AUTH_FAILURE) {
-    return (
-      <div className="w-full h-full min-h-[280px] flex flex-col items-center justify-center bg-[#e5e7eb] text-center p-6">
-        <AlertTriangle className="w-7 h-7 text-neutral-500 mb-2" />
-        <div className="font-display text-sm font-bold text-neutral-800">
-          UNABLE TO LOAD GOOGLE MAPS
-        </div>
-        <p className="text-xs text-neutral-600 max-w-md mt-1">
-          Private Blockchain Map local memory remains active for GPS-free driving.
-        </p>
-      </div>
-    );
-  }
+  // Architectural minimalist San Francisco vector cartography fallback
+  const svgPoints = routePath.map((p) => {
+    const x = ((p.lng - -122.426) / (-122.388 - -122.426)) * 560 + 40;
+    const y = ((37.812 - p.lat) / (37.812 - 37.771)) * 660 + 40;
+    return { x, y };
+  });
+  const pathD = svgPoints
+    .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(' ');
+  const egoSvg = interpolatePolyline(
+    svgPoints.map((p) => ({ lat: p.y, lng: p.x })),
+    progress
+  );
 
   return (
     <div
       data-swipe-ignore="true"
-      className="relative w-full h-full min-h-[280px] bg-[#e5e7eb] overflow-hidden"
+      className="relative w-full h-full bg-[#e8ecf1] overflow-hidden select-none"
+      aria-label="Minimalist San Francisco Corridor Vector Map"
     >
-      <GoogleMap
-        key={scenarioId}
-        styles={MINIMALIST_CARTOGRAPHY_STYLES}
-        mapTypeId="roadmap"
-        defaultCenter={scenarioDef.mapRouteConfig.initialCenter}
-        defaultZoom={
-          defaultView === 'BIRD_EYE'
-            ? scenarioDef.mapRouteConfig.birdEyeZoom
-            : scenarioDef.mapRouteConfig.overviewZoom
-        }
-        gestureHandling="greedy"
-        disableDefaultUI
-        internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-        style={{ width: '100%', height: '100%' }}
+      <svg
+        className="w-full h-full"
+        viewBox="0 0 640 740"
+        preserveAspectRatio="xMidYMid slice"
       >
-        <BirdEyeMapInner
-          defaultView={defaultView}
-          followLocked={followLocked}
-          setFollowLocked={setFollowLocked}
-          onRouteMetaChange={onRouteMetaChange}
-          onRouteError={setRouteError}
-          onRouteLoading={setRouteLoading}
+        {/* Bay waterfront water */}
+        <path
+          d="M 420 0 L 640 0 L 640 420 L 520 350 L 470 210 L 390 120 L 210 75 L 0 70 L 0 0 Z"
+          fill="#d0dae6"
         />
-      </GoogleMap>
 
-      {/* Minimal top-right compass / re-center controls (hidden during zero-distraction driving unless unlocked) */}
-      {(!zeroDistraction || !followLocked) && (
-        <div className="absolute top-3.5 right-3.5 z-10 flex items-center gap-1.5">
-          {!followLocked && (
-            <ActionButton
-              size="xs"
-              pill
-              variant="primary"
-              onClick={() => setFollowLocked(true)}
-            >
-              <Crosshair className="w-3 h-3" />
-              RE-CENTER
-            </ActionButton>
-          )}
-          {!zeroDistraction && (
-            <div className="w-8 h-8 rounded-full bg-white/95 border border-neutral-200 shadow-sm flex items-center justify-center text-neutral-600">
-              <Compass className="w-4 h-4" />
-            </div>
-          )}
-        </div>
-      )}
+        {/* Subtle SF urban grid */}
+        <g stroke="#ffffff" strokeWidth="2.5" opacity="0.85">
+          {[120, 180, 240, 300, 360, 420, 480, 540, 600, 660].map((y) => (
+            <line key={`h-${y}`} x1="0" y1={y} x2="640" y2={y} />
+          ))}
+          {[60, 120, 180, 240, 300, 360, 420, 480, 540].map((x) => (
+            <line key={`v-${x}`} x1={x} y1="60" x2={x} y2="740" />
+          ))}
+        </g>
 
-      {!compactHud && routeLoading && (
-        <div className="absolute bottom-3 right-3 z-10 bg-white/95 border border-neutral-200 rounded-md px-2.5 py-1 text-[10px] font-mono-num text-neutral-600 shadow-sm">
-          COMPUTING BAY BRIDGE ROUTE…
-        </div>
-      )}
+        {/* Market St diagonal artery */}
+        <line x1="20" y1="710" x2="520" y2="290" stroke="#ffffff" strokeWidth="9" />
+        {/* Embarcadero waterfront curve */}
+        <path
+          d="M 520 290 L 455 190 L 385 110 L 180 85"
+          fill="none"
+          stroke="#ffffff"
+          strokeWidth="8"
+        />
 
-      {routeError && (
-        <div className="absolute top-16 left-4 z-10 max-w-sm bg-white/96 border border-neutral-300 rounded-lg px-3 py-1.5 text-[11px] font-mono-num text-neutral-700 shadow-sm">
-          {routeError}
+        {/* District watermarks */}
+        <g fill="#94a3b8" fontFamily="JetBrains Mono, monospace" fontSize="11" fontWeight="600" letterSpacing="2">
+          <text x="165" y="132">FISHERMAN&apos;S WHARF</text>
+          <text x="415" y="255">EMBARCADERO</text>
+          <text x="275" y="425">FINANCIAL DIST</text>
+          <text x="95" y="590">CIVIC CENTER</text>
+          <text x="475" y="95" fill="#7c93aa">SF BAY</text>
+        </g>
+
+        {/* Active corridor polyline */}
+        <path
+          d={pathD}
+          fill="none"
+          stroke="#0f172a"
+          strokeWidth="5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+
+        {/* Origin & Destination pins */}
+        {svgPoints[0] && (
+          <circle
+            cx={svgPoints[0].x}
+            cy={svgPoints[0].y}
+            r="6.5"
+            fill="#ffffff"
+            stroke="#0f172a"
+            strokeWidth="3"
+          />
+        )}
+        {svgPoints[svgPoints.length - 1] && (
+          <circle
+            cx={svgPoints[svgPoints.length - 1].x}
+            cy={svgPoints[svgPoints.length - 1].y}
+            r="7"
+            fill="#0f172a"
+            stroke="#ffffff"
+            strokeWidth="2.5"
+          />
+        )}
+
+        {/* Ego vehicle beacon */}
+        <g transform={`translate(${egoSvg.lng.toFixed(1)}, ${egoSvg.lat.toFixed(1)})`}>
+          <circle r="15" fill="#0891b2" fillOpacity="0.18" />
+          <circle r="8" fill="#0891b2" stroke="#ffffff" strokeWidth="2.5" />
+        </g>
+      </svg>
+
+      {!zeroDistraction && (
+        <div className="absolute top-3.5 right-3.5 bg-white/95 border border-neutral-200 rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-[10px] font-mono-num text-neutral-600 shadow-2xs pointer-events-none">
+          <Navigation className="w-3 h-3 text-cyan-700" />
+          <span>SF VECTOR CARTOGRAPHY</span>
         </div>
       )}
     </div>

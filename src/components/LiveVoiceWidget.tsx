@@ -4,8 +4,7 @@ import { useSimulation } from '../context/SimulationContext';
 import { useGeminiLiveVoice } from '../hooks/useGeminiLiveVoice';
 
 /**
- * High-contrast two-color Voice Co-Pilot trigger + compact transcript card powered by Gemini Live (gemini-3.8-live).
- * Whisper-quiet while driving so zero distraction is preserved; tap Mic to start/end bidirectional voice conversation.
+ * High-contrast two-color Voice Co-Pilot trigger + compact transcript card powered by Gemini Live.
  */
 export const LiveVoiceWidget: React.FC<{ zeroDistraction?: boolean }> = ({
   zeroDistraction = false,
@@ -123,34 +122,23 @@ export const LiveVoiceWidget: React.FC<{ zeroDistraction?: boolean }> = ({
         </div>
       )}
 
-      <div className="flex items-center gap-1.5">
-        {isActive && !panelOpen && (
-          <button
-            type="button"
-            onClick={() => setPanelOpen(true)}
-            className="px-2.5 py-1 rounded-full bg-white border border-neutral-300 text-[10px] font-mono-num font-semibold text-neutral-900 shadow-xs cursor-pointer"
-          >
-            {status === 'speaking' ? 'SPEAKING' : 'LISTENING'}
-          </button>
+      <button
+        type="button"
+        onClick={handleToggleVoice}
+        aria-label={isActive ? 'Stop Voice Co-Pilot' : 'Start Voice Co-Pilot'}
+        className={`h-8 px-3 rounded-full border text-[10px] font-mono-num font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer ${
+          isActive
+            ? 'bg-neutral-900 border-neutral-900 text-white hover:bg-neutral-800'
+            : 'bg-white border-neutral-300 text-neutral-800 hover:border-neutral-500'
+        }`}
+      >
+        {status === 'speaking' ? (
+          <Volume2 className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
+        ) : (
+          <Mic className="w-3.5 h-3.5" />
         )}
-        <button
-          type="button"
-          onClick={handleToggleVoice}
-          className={`px-2.5 py-1.5 rounded-full border text-[10px] font-mono-num font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer ${
-            isActive
-              ? 'bg-alumni-cyan text-white border-alumni-cyan'
-              : 'bg-white text-neutral-900 border-neutral-300 hover:border-neutral-500'
-          }`}
-          title={isActive ? 'Stop Gemini Live voice session' : 'Start Gemini Live voice conversation'}
-        >
-          {status === 'speaking' ? (
-            <Volume2 className="w-3.5 h-3.5 animate-pulse" />
-          ) : (
-            <Mic className="w-3.5 h-3.5" />
-          )}
-          <span>{isActive ? 'VOICE ON' : 'VOICE'}</span>
-        </button>
-      </div>
+        <span>{isActive ? 'LIVE' : 'CO-PILOT'}</span>
+      </button>
     </div>
   );
 };
